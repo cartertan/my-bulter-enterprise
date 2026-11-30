@@ -257,16 +257,21 @@ function renderDetail() {
       } catch (error) { notify(error.message); }
     }));
   }
-  if (state.capabilities?.draft_revision && mission.attempt_kind !== 'section_artifact_review' && mission.status === 'completed_with_issues'
+  if (state.capabilities?.draft_revision && mission.attempt_kind !== 'section_artifact_review'
+      && (mission.status === 'completed_with_issues' || (mission.status === 'completed'
+          && mission.sections?.length && state.capabilities?.completed_section_recheck))
       && (!mission.sections?.length || state.capabilities?.section_revision)
       && mission.review_criteria?.length && mission.steps.length === 2 * Math.max(1, mission.sections?.length || 0)
       && (mission.revision_round || 0) < 2 && (mission.resume_attempt || 0) < 3
       && !state.missions.some(m => m.parent_mission_id === mission.id)) {
-    head.append(button(mission.sections?.length ? 'Revise all sections and review again' : 'Revise draft and review again', 'secondary', async () => {
+    head.append(button(mission.status === 'completed' ? 'Recheck consistency and revise sections'
+      : mission.sections?.length ? 'Revise all sections and review again' : 'Revise draft and review again', 'secondary', async () => {
       const message = mission.cloud
         ? 'Run the author and reviewer again for every section with its complete prior draft and feedback? This sends the task, attachments, eligible notes and outputs to cloud providers and may incur charges.'
         : 'Run the local author and reviewer again for every section using its prior draft and feedback? The original attempt is preserved. At most two revision rounds are allowed.';
-      if (!window.confirm(message)) return;
+      const explanation = mission.status === 'completed'
+        ? 'First recheck the retained sections. A new revision runs only if current checks find a contradiction. ' : '';
+      if (!window.confirm(explanation + message)) return;
       try {
         const child = await api(`missions/${mission.id}/revise`, 'POST', {cloud_consent: Boolean(mission.cloud), attachment_cloud_consent: Boolean(mission.cloud)});
         selectedMission = child.id; await refresh();

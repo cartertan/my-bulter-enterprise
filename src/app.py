@@ -1941,7 +1941,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
         missions = store.all("mission")
         bulters = store.all("bulter")
         return {"bulters": [b for b in bulters if not b.get("removed_at")],
-                "capabilities": {"partial_output_review": True, "checkpoint_resume": True, "required_memory": True, "section_checkpoints": True, "structured_review": True, "timing_validation": True, "section_timing_validation": True, "combined_section_outline": True, "section_presentation_inspection": True, "exact_presentation_constraints": True, "draft_revision": True, "section_revision": True, "office_peer_review": True, "source_citations": True, "presentation_composition": True, "picture_composition": True, "artifact_draft_inspection": True},
+                "capabilities": {"completed_section_recheck": True, "partial_output_review": True, "checkpoint_resume": True, "required_memory": True, "section_checkpoints": True, "structured_review": True, "timing_validation": True, "section_timing_validation": True, "combined_section_outline": True, "section_presentation_inspection": True, "exact_presentation_constraints": True, "draft_revision": True, "section_revision": True, "office_peer_review": True, "source_citations": True, "presentation_composition": True, "picture_composition": True, "artifact_draft_inspection": True},
                 "removed_bulters": [b for b in bulters if b.get("removed_at")],
                 "memories": store.all("memory"), "missions": missions[::-1],
                 "obsidian": {"path": str(vault), "exists": vault.is_dir()}}
@@ -2491,6 +2491,10 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
         if not parent:
             raise HTTPException(404, "Mission not found.")
         allowed_status = {"completed_with_issues"} if revise else {"failed", "cancelled", "interrupted"}
+        if revise and parent['status'] == 'completed' and parent.get('sections'):
+            # Recompute from retained drafts; saved PASS and stale findings are not authority.
+            if validate_section_consistency(parent).get('state') == 'needs_revision':
+                allowed_status.add('completed')
         if revise and artifact_findings:
             allowed_status.add("completed")
         office_review = parent.get("attachment_mode") in {"edit", "reuse_design"} and bool(parent.get("review_criteria"))

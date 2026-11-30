@@ -3036,7 +3036,8 @@ def test_consistency_assertion_after_context_retains_exact_location(claim: str) 
 
 
 @pytest.mark.parametrize('section_count', [2, 3])
-def test_cross_section_conflicts_block_assembly_and_revise_with_paired_evidence(tmp_path: Path, section_count: int) -> None:
+@pytest.mark.parametrize('historical_pass', [False, True])
+def test_cross_section_conflicts_block_assembly_and_revise_with_paired_evidence(tmp_path: Path, section_count: int, historical_pass: bool) -> None:
     """Individually passing sections cannot hide conflicting claims in their combined deck."""
     from src.app import draft_hash, assemble_section_outline
     app = create_app(tmp_path / 'combined-consistency.sqlite3')
@@ -3096,6 +3097,9 @@ def test_cross_section_conflicts_block_assembly_and_revise_with_paired_evidence(
             assemble_section_outline({**parent, 'status': 'completed',
                                       'section_consistency_check': {'state': 'no_signal', 'findings': []}})
         state['revision'] = True
+        if historical_pass:
+            parent.update(status='completed', section_consistency_check={'state': 'no_signal', 'findings': []})
+            app.state.store.put('mission', parent)
         assert client.post(f"/api/missions/{parent['id']}/revise", json={}).status_code == 200
         child = wait_mission(client)
         assert child['status'] == 'completed'
@@ -3106,6 +3110,10 @@ def test_cross_section_conflicts_block_assembly_and_revise_with_paired_evidence(
         assert child['acceptance_status'] == 'not_assessed'
         assert app.state.store.get('mission', parent['id']) == parent
         assert client.get(f"/api/missions/{child['id']}/outline/pptx").status_code == 200
+        calls_before = state['calls']
+        assert client.post(f"/api/missions/{child['id']}/revise", json={}).status_code == 409
+        assert client.post(f"/api/missions/{parent['id']}/revise", json={}).status_code == 409
+        assert state['calls'] == calls_before
 
 
 @pytest.mark.parametrize('fault', ['partial', 'missing', 'duplicate', 'invalid_json'])
