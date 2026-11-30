@@ -3493,3 +3493,28 @@ def test_artifact_transport_metadata_is_not_quotation_evidence(quote: str) -> No
         'result': 'pass', 'reason': 'Checked', 'evidence_quotes': [quote]}]})
     assert validate_draft_review(output, author, ['Check'], 'r', artifact_paragraphs=['Visible content.'])['state'] == 'invalid'
     assert validate_draft_review(output, author, ['Check'], 'r')['state'] == 'criteria_pass'
+
+
+def test_whole_artifact_grammar_keeps_all_literal_paragraphs() -> None:
+    """Whole-deck grammar constrains quotations without sampling or changing draft limits."""
+    from src.app import review_response_schema
+    paragraphs = [f'Paragraph {i}: ' + 'Exact evidence. ' * 30 for i in range(40)]
+    paragraphs += ['He said "yes".\n Preserve whitespace. café', paragraphs[0]]
+    path = lambda schema: schema['$defs']['CriterionReview']['properties']['evidence_quotes']['items']
+    assert 'enum' not in path(review_response_schema(['Check'], 'a' * 64, paragraphs))
+    choices = path(review_response_schema(['Check'], 'a' * 64, paragraphs, artifact_scope=True))['enum']
+    assert choices == list(dict.fromkeys(paragraphs))
+    assert '"invented quotation"' not in choices
+
+
+@pytest.mark.parametrize('paragraphs', [
+    ['x' * 2001],
+    [f'{i} ' + 'x' * 1000 for i in range(33)],
+    [f'Paragraph {i}' for i in range(601)],
+    [f'{i} ' + '\x00' * 900 for i in range(10)],
+])
+def test_whole_artifact_grammar_bounds_fall_back_without_partial_choices(paragraphs: list[str]) -> None:
+    """Oversized grammar falls back to strict post-validation instead of sampling evidence."""
+    from src.app import review_response_schema
+    schema = review_response_schema(['Check'], 'a' * 64, paragraphs, artifact_scope=True)
+    assert 'enum' not in schema['$defs']['CriterionReview']['properties']['evidence_quotes']['items']

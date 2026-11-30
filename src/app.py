@@ -731,7 +731,8 @@ def criteria_prompt(prompt: str, criteria: list[str], reviewed_hash: str | None 
     return result
 
 
-def review_response_schema(criteria: list[str], reviewed_hash: str, artifact_paragraphs: list[str] | None = None) -> dict:
+def review_response_schema(criteria: list[str], reviewed_hash: str, artifact_paragraphs: list[str] | None = None,
+                           *, artifact_scope: bool = False) -> dict:
     """Constrain local reviewer syntax while retaining independent semantic validation."""
     schema = DraftReview.model_json_schema()
     schema["properties"]["draft_hash"]["const"] = reviewed_hash
@@ -741,7 +742,12 @@ def review_response_schema(criteria: list[str], reviewed_hash: str, artifact_par
     if artifact_paragraphs:
         # Bound grammar size; keep the full artifact in context and verify the verdict separately.
         quotes = list(dict.fromkeys(text for text in artifact_paragraphs if text.strip()))
-        if quotes and all(len(text) <= 2000 for text in quotes) and sum(map(len, quotes)) <= 6000:
+        # Whole-deck evidence needs a larger bounded grammar than an individual draft.
+        # Include every choice or fall back; never bias review by sampling paragraphs.
+        budget = 32000 if artifact_scope else 6000
+        bounded = (not artifact_scope or (len(quotes) <= 600
+                   and len(json.dumps(quotes, ensure_ascii=False)) <= 48000))
+        if quotes and bounded and all(len(text) <= 2000 for text in quotes) and sum(map(len, quotes)) <= budget:
             schema['$defs']['CriterionReview']['properties']['evidence_quotes']['items']['enum'] = quotes
     return schema
 
@@ -1727,7 +1733,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     options = dict(bot)
                     if bot["provider"] == "ollama":
                         options["response_schema"] = review_response_schema(mission["review_criteria"], evidence["review_text_sha256"],
-                                                                            section_review_paragraphs(evidence))
+                                                                            section_review_paragraphs(evidence), artifact_scope=True)
                     async with aclosing(generate(bot["provider"], bot["model"], system, messages, options=options)) as stream:
                         async for chunk in stream:
                             step["output"], exceeded = bounded_output(step["output"] + chunk, 16000)
