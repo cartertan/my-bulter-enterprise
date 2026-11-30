@@ -3544,3 +3544,41 @@ def test_whole_artifact_grammar_bounds_fall_back_without_partial_choices(paragra
     from src.app import review_response_schema
     schema = review_response_schema(['Check'], 'a' * 64, paragraphs, artifact_scope=True)
     assert 'enum' not in schema['$defs']['CriterionReview']['properties']['evidence_quotes']['items']
+
+
+@pytest.mark.parametrize('claim,recovery,expected', [
+    ('This ensures that refusal is a terminal state for that specific request.',
+     'After a refusal, the holder can initiate a recovery workflow to re-evaluate the same request.', True),
+    ('Refusal is a terminal state for that specific request.',
+     'After a refusal, the holder can initiate a recovery workflow to re-evaluate a new request.', False),
+    ('Refusal is not a terminal state for that specific request.',
+     'After a refusal, the holder can initiate a recovery workflow to re-evaluate the same request.', False),
+    ('Refusal is a terminal state for that specific request only if the session expires.',
+     'After a refusal, the holder can initiate a recovery workflow to re-evaluate the same request.', False),
+    ('Refusal is a terminal state for that specific request.',
+     'The claim "After a refusal, the holder can initiate a recovery workflow to re-evaluate the same request" is false.', False),
+])
+def test_refusal_terminal_recovery_pair(claim: str, recovery: str, expected: bool) -> None:
+    """Only directly conflicting same-request assertions trigger the narrow signal."""
+    from src.app import outline_consistency_risks, revision_instruction, draft_hash, validate_draft_review
+    outline = timed_outline(60, 0)
+    outline['slides'][0].update(body=claim, speaker_notes=recovery)
+    findings = outline_consistency_risks(json.dumps(outline))
+    assert bool(findings) is expected
+    if expected:
+        assert findings[0]['kind'] == 'refusal_terminal_recovery'
+        for passage in findings[0]['passages']:
+            text = outline['slides'][0][passage['field']]
+            assert text[passage['start']:passage['end']] == passage['text']
+        guidance = revision_instruction({'combined_section_consistency': findings})
+        assert 'new request and fresh consent' in guidance
+        assert 'Do not invent implementation evidence' in guidance
+        raw = json.dumps(outline)
+        output = json.dumps({'draft_hash': draft_hash(raw), 'criteria': [{'criterion_id': 'criterion-1',
+            'result': 'pass', 'reason': 'Synthetic false pass', 'evidence_quotes': [claim]}]})
+        result = validate_draft_review(output, {'output': raw, 'status': 'completed', 'bulter_id': 'a',
+            'section_id': 'section-1', 'draft_revision': 1}, ['Consistent workflow'], 'r')
+        assert result['state'] == 'needs_revision'
+        assert result['criteria'][0]['result'] == 'pass'
+    else:
+        assert 'new request and fresh consent' not in revision_instruction({})

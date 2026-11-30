@@ -808,6 +808,9 @@ def outline_consistency_risks(output: str) -> list[dict]:
                 for position, slide in enumerate(outline.slides, 1)
                 for field in ['body', 'speaker_notes'] if getattr(slide, field)]
     patterns = [
+        ('refusal_terminal_recovery',
+         r'(?:this ensures that )?refusal is a terminal state for that specific request(?=\s*(?:[.!?]|$))',
+         r'after a refusal, the holder can initiate a recovery workflow to re-evaluate the same request(?=\s*(?:[.!?]|$))'),
         ('refusal_data_signal',
          r'\bno data is sent if the holder (?:declines|refuses)\b',
          r'\b(?:verifier receives|wallet (?:sends|transmits)) (?:a |the )?refusal signal\b'),
@@ -827,7 +830,11 @@ def outline_consistency_risks(output: str) -> list[dict]:
         # Require a directly asserted sentence, not a phrase nested inside a
         # rebuttal, instruction or quoted example. This intentionally narrows coverage.
         asserted = r'(?:^\s*|[.!?\n]\s+)(?P<assertion>' + claim_pattern + r')'
-        for pattern in [asserted, r'(?P<assertion>' + limitation_pattern + r')']:
+        limitation = r'(?P<assertion>' + limitation_pattern + r')'
+        if kind == 'refusal_terminal_recovery':
+            # Both statements must be direct assertions about the same request.
+            limitation = r'(?:^\s*|[.!?\n]\s+)' + limitation
+        for pattern in [asserted, limitation]:
             sides.append([{'slide_position': p, 'field': field, 'start': match.start('assertion'),
                            'end': match.end('assertion'), 'text': match.group('assertion')}
                           for p, field, text in passages
@@ -1063,6 +1070,12 @@ def revision_instruction(feedback: dict) -> str:
             feedback.get('combined_section_consistency') or [])
         if any(finding.get('kind') == 'refusal_data_signal' for finding in findings):
             instruction += 'Distinguish no identity attributes from no transmitted data when refusal sends a signal. '
+        if any(finding.get('kind') == 'refusal_terminal_recovery' for finding in findings):
+            instruction += ('Resolve whether refusal ends the original request or permits reopening it. '
+                            'Do not describe the same request as both terminal and reopenable. If refusal '
+                            'is terminal, reconsideration needs a new request and fresh consent; distinguish '
+                            'that new request in the body, notes and flow. Preserve the no-attribute-disclosure '
+                            'rule on refusal. Do not invent implementation evidence. ')
         if any(finding.get('kind') == 'post_disclosure_control' for finding in findings):
             # Use a fixed scoped correction, never interpolate reference text as instructions.
             instruction += ('Consent authorizes initial disclosure; it does not prevent later misuse. Replace '
