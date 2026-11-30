@@ -3461,3 +3461,35 @@ def test_artifact_prompt_preserves_requirements_without_native_array_instruction
     assert 'full canonical JSON array quotation' in native
     assert len(prompt) < len(native)
     assert criteria_prompt(task, criteria, artifact_scope=True) == criteria_prompt(task, criteria)
+
+
+@pytest.mark.parametrize('quote,valid', [
+    ('Consent permits disclosure.', True),
+    ('"Consent permits disclosure."', False),
+    ('Consent…disclosure.', False),
+    ('Body: Consent permits disclosure. | Notes: Later use is not controlled.', False),
+    ('Consent permits disclosure. Later use is not controlled.', False),
+])
+def test_artifact_quotation_remains_literal_across_paragraphs(quote: str, valid: bool) -> None:
+    """Reject the observed model-added wrappers and composites without repairing raw evidence."""
+    from src.app import draft_hash, validate_draft_review
+    paragraphs = ['Consent permits disclosure.', 'Later use is not controlled.']
+    raw = json.dumps({'artifact_sha256': 'artifact', 'paragraphs': paragraphs})
+    author = {'output': raw, 'bulter_id': 'app', 'status': 'completed', 'section_id': 's', 'draft_revision': 1}
+    output = json.dumps({'draft_hash': draft_hash(raw), 'criteria': [{'criterion_id': 'criterion-1',
+        'result': 'pass', 'reason': 'Check both passages', 'evidence_quotes': [quote]}]})
+    result = validate_draft_review(output, author, ['Check'], 'r', artifact_paragraphs=paragraphs)
+    assert result['state'] == ('criteria_pass' if valid else 'invalid')
+    assert json.loads(output)['criteria'][0]['evidence_quotes'] == [quote]
+
+
+@pytest.mark.parametrize('quote', ['artifact_sha256', 'paragraphs', 'artifact'])
+def test_artifact_transport_metadata_is_not_quotation_evidence(quote: str) -> None:
+    """Projection keys and artifact hashes cannot serve as document quotations."""
+    from src.app import draft_hash, validate_draft_review
+    raw = json.dumps({'artifact_sha256': 'artifact', 'paragraphs': ['Visible content.']})
+    author = {'output': raw, 'bulter_id': 'app', 'status': 'completed', 'section_id': 's', 'draft_revision': 1}
+    output = json.dumps({'draft_hash': draft_hash(raw), 'criteria': [{'criterion_id': 'criterion-1',
+        'result': 'pass', 'reason': 'Checked', 'evidence_quotes': [quote]}]})
+    assert validate_draft_review(output, author, ['Check'], 'r', artifact_paragraphs=['Visible content.'])['state'] == 'invalid'
+    assert validate_draft_review(output, author, ['Check'], 'r')['state'] == 'criteria_pass'

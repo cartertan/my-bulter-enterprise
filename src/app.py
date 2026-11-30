@@ -676,7 +676,10 @@ def criteria_prompt(prompt: str, criteria: list[str], reviewed_hash: str | None 
             '"evidence_quotes":["exact artifact text"]}]}. Include every criterion exactly once. '
             'A pass requires nonempty exact evidence; missing or unresolved evidence requires fail or unknown. '
             'Do not invent quotations or add agent identity. Reconstruct encoded paragraphs before quoting; '
-            'quote original text, not encoding indexes. Native flow evidence criteria retain their semantic '
+            'quote original text, not encoding indexes. Each decoded evidence_quotes string must be a '
+            'contiguous substring of one original paragraph. Do not add quotation marks inside the value, '
+            'Body/Notes labels, ellipses or changed punctuation. Put separate passages in separate array '
+            'items and comparisons in reason. Native flow evidence criteria retain their semantic '
             'requirements but native JSON-array coverage does not apply to artifact text. '
             'Check supporting and conflicting passages, actors, prerequisites and ordered steps within each '
             'branch. Refusal/failure need not follow the successful path. Compare the same actor, action and '
@@ -934,7 +937,12 @@ def validate_draft_review(output: str, author: dict, criteria: list[str], review
                 return invalid("review_word_limit", f"Criterion {criterion_number}: retained draft has {actual} whitespace-delimited words; maximum is {maximum}. A passing review is invalid.",
                                criterion_number=criterion_number)
         for quote_number, quote in enumerate(item.evidence_quotes, 1):
-            if not quote.strip() or len(quote) > 2000 or (quote not in author["output"] and not any(quote in text for text in native_texts)):
+            # Artifact JSON is a transport envelope, not visible document evidence.
+            # Its quotes, keys and hash must not satisfy artifact-text criteria.
+            present = any(quote in text for text in native_texts)
+            if artifact_paragraphs is None:
+                present = present or quote in author["output"]
+            if not quote.strip() or len(quote) > 2000 or not present:
                 # Criterion IDs were checked above; expose positions, never generated quotation text.
                 criterion_number = int(item.criterion_id.split("-")[1])
                 return invalid("review_evidence", f"Criterion {criterion_number}, quotation {quote_number}: evidence must be nonempty, within the size limit and present exactly in the retained draft. Copy a supported quotation without paraphrasing or changing whitespace.",
