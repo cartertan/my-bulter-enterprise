@@ -814,9 +814,11 @@ def outline_consistency_risks(output: str) -> list[dict]:
         ('post_disclosure_control',
          r"(?:the )?holder maintains control over the attribute['’]s lifecycle\b|"
          r'(?:this distinction|consent binding) prevents later misuse of disclosed data\b|'
+         r'this prevents misuse of the attribute for other purposes(?=\s*(?:[.!?]|$))|'
          # Restrict the new revocation claim to a complete assertion, not a conditional.
          r'revocation stops the verifier from using the attribute(?=\s*(?:[.!?]|$))',
          r'\b(?:may not be enforceable in practice|does not enforce purpose.bound (?:use|usage) after disclosure|'
+         r'does not address how verifiers enforce purpose limitation after receiving the attribute|'
          r'if the verifier ignores revocation, the holder cannot enforce it)\b'),
     ]
     findings = []

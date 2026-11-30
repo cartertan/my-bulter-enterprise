@@ -3307,6 +3307,8 @@ def test_targeted_repair_requires_bound_unchanged_native_consistency_finding() -
 
 
 @pytest.mark.parametrize('claim,limitation', [
+    ('This prevents misuse of the attribute for other purposes.',
+     'Limitation: This model does not address how verifiers enforce purpose limitation after receiving the attribute.'),
     ('This distinction prevents later misuse of disclosed data.',
      'This workflow does not enforce purpose-bound usage after disclosure.'),
     ('Revocation stops the verifier from using the attribute.',
@@ -3345,6 +3347,22 @@ def test_revocation_signal_preserves_qualified_or_rebutted_claims(claim: str) ->
     outline = timed_outline(60, 0)
     outline['slides'][0].update(body=claim, speaker_notes=(
         'If the verifier ignores revocation, the holder cannot enforce it in this fictional model.'))
+    assert outline_consistency_risks(json.dumps(outline)) == []
+
+
+@pytest.mark.parametrize('claim', [
+    'This does not prevent misuse of the attribute for other purposes.',
+    'This prevents misuse of the attribute for other purposes only if the verifier enforces it.',
+    'If the verifier enforces it, this prevents misuse of the attribute for other purposes.',
+    'The claim "This prevents misuse of the attribute for other purposes" is unsupported.',
+    'Do not say this prevents misuse of the attribute for other purposes.',
+])
+def test_purpose_misuse_signal_preserves_qualifications(claim: str) -> None:
+    """Do not convert qualified or negated misuse-prevention wording into a blocker."""
+    from src.app import outline_consistency_risks
+    outline = timed_outline(60, 0)
+    outline['slides'][0].update(body=claim, speaker_notes=(
+        'This model does not address how verifiers enforce purpose limitation after receiving the attribute.'))
     assert outline_consistency_risks(json.dumps(outline)) == []
 
 
