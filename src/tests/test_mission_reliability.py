@@ -3631,3 +3631,50 @@ def test_forbidden_flow_label_requires_explicit_valid_scope(criterion: str, budg
     with pytest.raises(ValueError, match='Forbidden native flow label'):
         MissionInput(prompt='Synthetic task', bulter_ids=['a', 'b'], review_criteria=[criterion],
                      duration_budget_seconds=budget)
+
+
+def test_forbidden_label_blocks_section_export_then_revises(tmp_path: Path) -> None:
+    """The explicit label guard survives API execution, stale saved PASS and revision."""
+    from src.app import draft_hash
+    app = create_app(tmp_path / 'label-lifecycle.sqlite3')
+    state = {'draft': '', 'revised': False}
+
+    async def stream(provider, model, system, messages, **kwargs):
+        """Supply a false reviewer PASS, then a corrected actor label, without inference."""
+        if 'draft_hash' not in kwargs['options']['response_schema']['properties']:
+            outline = timed_outline(60, 0)
+            outline['slides'][0]['flow_steps'] = [
+                'Verifier initiates new request' if state['revised'] else 'Holder initiates new request',
+                'Holder reviews purpose']
+            state['draft'] = json.dumps(outline)
+            yield state['draft']
+        else:
+            yield json.dumps({'draft_hash': draft_hash(state['draft']), 'criteria': [{
+                'criterion_id': 'criterion-1', 'result': 'pass', 'reason': 'Synthetic PASS',
+                'evidence_quotes': [json.loads(state['draft'])['slides'][0]['flow_steps'][0]]}]})
+
+    with TestClient(app) as client, patch('src.app.generate', stream):
+        client.headers['x-bulter-token'] = app.state.csrf
+        bots = [add_bot(client, 'Author'), add_bot(client, 'Reviewer')]
+        response = client.post('/api/missions', json={'prompt': 'Verifier initiates requests; holder reviews.',
+            'bulter_ids': [b['id'] for b in bots], 'sections': ['Reconsideration'],
+            'duration_budget_seconds': 60,
+            'review_criteria': ['Forbidden native flow label: Holder initiates new request']})
+        assert response.status_code == 200
+        parent = wait_mission(client)
+        assert parent['status'] == 'completed_with_issues'
+        assert parent['steps'][1]['review']['error_code'] == 'review_flow_label'
+        assert client.get(f"/api/missions/{parent['id']}/outline/pptx").status_code == 409
+        forged = json.loads(json.dumps(parent))
+        forged['status'] = 'completed'
+        forged['steps'][1]['review']['state'] = 'criteria_pass'
+        app.state.store.put('mission', forged)
+        assert client.get(f"/api/missions/{parent['id']}/outline/pptx").status_code == 409
+        app.state.store.put('mission', parent)
+        state['revised'] = True
+        assert client.post(f"/api/missions/{parent['id']}/revise", json={}).status_code == 200
+        child = wait_mission(client)
+        assert child['status'] == 'completed'
+        assert child['acceptance_status'] == 'not_assessed'
+        assert app.state.store.get('mission', parent['id']) == parent
+        assert client.get(f"/api/missions/{child['id']}/outline/pptx").status_code == 200
