@@ -1024,13 +1024,15 @@ class NativeRevisionRepair(StrictInput):
 
 
 def targeted_revision_base(feedback: dict) -> str | None:
-    """Use targeted edits only after a verified unchanged native consistency repair."""
+    """Use targeted edits after a verified unchanged consistency or cutoff repair."""
     previous = feedback.get('previous_revision_change') or {}
     draft = feedback.get('draft', '')
     findings = ((feedback.get('assessment') or {}).get('consistency_findings') or []) + (
         feedback.get('combined_section_consistency') or [])
+    cutoff = ((feedback.get('assessment') or {}).get('error_code') == 'suspected_body_cutoff'
+              and bool(outline_completion_risks(draft)))
     if (previous.get('state') != 'unchanged' or previous.get('draft_hash') != draft_hash(draft)
-            or not any(item.get('kind') == 'post_disclosure_control' for item in findings)):
+            or not (cutoff or any(item.get('kind') == 'post_disclosure_control' for item in findings))):
         return None
     try:
         parse_presentation_outline(draft)
@@ -1046,6 +1048,10 @@ def native_repair_schema(draft: str) -> dict:
     schema['properties']['draft_hash']['const'] = draft_hash(draft)
     schema['properties']['edits']['maxItems'] = len(outline.slides)
     schema['$defs']['NativeSlideRepair']['properties']['slide_id']['enum'] = [s.slide_id for s in outline.slides]
+    # A common safe ceiling keeps grammar bounded even for mixed-layout repairs.
+    # The full composition check still validates each applied slide independently.
+    ceiling = PANEL_BODY_LIMIT if any(s.flow_steps or s.image_id for s in outline.slides) else BODY_LIMIT
+    schema['$defs']['NativeSlideRepair']['properties']['body']['maxLength'] = ceiling
     return schema
 
 

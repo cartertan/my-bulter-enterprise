@@ -3678,3 +3678,44 @@ def test_forbidden_label_blocks_section_export_then_revises(tmp_path: Path) -> N
         assert child['acceptance_status'] == 'not_assessed'
         assert app.state.store.get('mission', parent['id']) == parent
         assert client.get(f"/api/missions/{child['id']}/outline/pptx").status_code == 200
+
+
+def test_unchanged_cutoff_uses_hash_bound_targeted_repair() -> None:
+    """A reproduced cutoff can use bounded edits; stale findings and mismatched hashes cannot."""
+    from src.app import targeted_revision_base, draft_hash, outline_completion_risks, apply_native_repair, PANEL_BODY_LIMIT
+    outline = timed_outline(60, 0)
+    outline['slides'][0]['flow_steps'] = ['Verifier requests', 'Holder refuses']
+    outline['slides'][0]['body'] = 'x' * (PANEL_BODY_LIMIT - 4) + ' of '
+    raw = json.dumps(outline)
+    assert outline_completion_risks(raw)
+    feedback = {'draft': raw, 'previous_revision_change': {'state': 'unchanged', 'draft_hash': draft_hash(raw)},
+                'assessment': {'error_code': 'suspected_body_cutoff'}}
+    assert targeted_revision_base(feedback) == raw
+    assert targeted_revision_base({**feedback, 'previous_revision_change': {'state': 'changed', 'draft_hash': draft_hash(raw)}}) is None
+    assert targeted_revision_base({**feedback, 'previous_revision_change': {'state': 'unchanged', 'draft_hash': '0' * 64}}) is None
+    slide = outline['slides'][0]
+    edited = apply_native_repair(raw, json.dumps({'draft_hash': draft_hash(raw), 'edits': [{
+        'slide_id': slide['slide_id'], 'body': 'The wallet closes the local request on refusal.',
+        'speaker_notes': slide['speaker_notes'], 'flow_steps': slide['flow_steps']}]}))
+    assert not outline_completion_risks(edited)
+    assert targeted_revision_base({**feedback, 'draft': edited,
+        'previous_revision_change': {'state': 'unchanged', 'draft_hash': draft_hash(edited)}}) is None
+    assert json.loads(edited)['slides'][0]['duration_seconds'] == slide['duration_seconds']
+
+
+@pytest.mark.parametrize('flow', [False, True])
+def test_targeted_repair_schema_bounds_composition_body(flow: bool) -> None:
+    """A targeted repair cannot ask local grammar to extend a body beyond its layout ceiling."""
+    from jsonschema import Draft202012Validator, ValidationError
+    from src.app import native_repair_schema, draft_hash, PANEL_BODY_LIMIT, BODY_LIMIT
+    outline = timed_outline(60, 0)
+    outline['slides'][0]['flow_steps'] = ['Request', 'Review'] if flow else []
+    raw = json.dumps(outline)
+    ceiling = PANEL_BODY_LIMIT if flow else BODY_LIMIT
+    repair = {'draft_hash': draft_hash(raw), 'edits': [{'slide_id': outline['slides'][0]['slide_id'],
+        'body': 'x' * ceiling, 'speaker_notes': '', 'flow_steps': outline['slides'][0]['flow_steps']}]}
+    validator = Draft202012Validator(native_repair_schema(raw))
+    validator.validate(repair)
+    repair['edits'][0]['body'] += 'x'
+    with pytest.raises(ValidationError):
+        validator.validate(repair)
