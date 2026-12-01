@@ -3582,3 +3582,18 @@ def test_refusal_terminal_recovery_pair(claim: str, recovery: str, expected: boo
         assert result['criteria'][0]['result'] == 'pass'
     else:
         assert 'new request and fresh consent' not in revision_instruction({})
+
+
+def test_lifecycle_fixture_requirement_reaches_author_and_reviewer() -> None:
+    """The full fictional lifecycle contract survives both prompt stages unchanged."""
+    from scripts.check_local_workflow import mission_payload, LIFECYCLE_REQUIREMENT
+    from src.app import MissionInput, criteria_prompt
+    parsed = MissionInput.model_validate(mission_payload(['author', 'reviewer']))
+    for reviewed_hash in [None, 'a' * 64]:
+        prompt = criteria_prompt(parsed.prompt, parsed.review_criteria, reviewed_hash)
+        assert LIFECYCLE_REQUIREMENT in prompt
+        assert 'new request identifier' in prompt
+        assert 'does not guarantee absence of metadata leakage' in prompt
+        assert 'including refusal logs' in prompt
+    assert parsed.expected_slide_count == 18
+    assert parsed.exact_duration_seconds == 1800

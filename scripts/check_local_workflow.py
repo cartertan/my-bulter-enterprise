@@ -22,6 +22,13 @@ from src.app import create_app, parse_presentation_outline
 LOGGER = logging.getLogger(__name__)
 SCOPES = ["Request and purpose", "Attribute selection", "Explicit approval",
           "Sharing and minimization", "Refusal and recovery", "Audit and limitations"]
+LIFECYCLE_REQUIREMENT = (
+    'In this fictional workflow refusal closes the original request permanently. '
+    'Reconsideration requires a new request identifier, renewed purpose review and fresh consent; '
+    'never reopen the refused request. A refusal signal is transmitted but no identity attributes '
+    'are disclosed. This does not guarantee absence of metadata leakage. Consent controls initial '
+    'disclosure, not later verifier use; the holder cannot force deletion or cessation of verifier '
+    'use, including refusal logs. Describe revocation as a request, not an enforceable guarantee.')
 
 
 def mission_payload(bots: list[str]) -> dict:
@@ -35,7 +42,7 @@ def mission_payload(bots: list[str]) -> dict:
             'The section is explicitly fictional and explains its assigned identity-attribute disclosure scope, not payment transfers or a login tutorial.',
             'Any approval or refusal described concerns the holder disclosing selected identity attributes to a verifier for a stated purpose, not permission to distribute the presentation.',
             'Every slide body contains complete sentences or complete concise bullet points, with no cut-off word or unfinished clause.',
-            'Claims must be consistent between bodies and speaker notes: distinguish initial attribute disclosure from later verifier use, and refusal signals from identity attributes.',
+            'Claims must be consistent between bodies and speaker notes: distinguish initial attribute disclosure from later verifier use, and refusal signals from identity attributes. ' + LIFECYCLE_REQUIREMENT,
             'Native flow evidence: Flow labels must match the body and notes in actor and order: the verifier requests attributes for a purpose; the holder reviews that purpose before approval; disclosure follows approval.']}
 
 
