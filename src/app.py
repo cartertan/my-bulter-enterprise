@@ -115,6 +115,11 @@ class MissionInput(StrictInput):
     def partial_review_scope(self):
         """Partial handoffs are an explicit multi-agent reference workflow only."""
         for criterion in self.review_criteria:
+            if criterion.casefold().startswith('forbidden native flow label'):
+                if not re.fullmatch(r'Forbidden native flow label: \S[^\n]*', criterion):
+                    raise ValueError('Use Forbidden native flow label: followed by one exact nonempty label.')
+                if self.duration_budget_seconds is None:
+                    raise ValueError('Forbidden native flow label requires a timed native outline.')
             if (criterion.strip().casefold().startswith('native flow evidence')
                     and not re.fullmatch(r'Native flow evidence: \S.*', criterion)):
                 raise ValueError('Use Native flow evidence: followed by a nonempty review requirement.')
@@ -661,6 +666,10 @@ def criteria_prompt(prompt: str, criteria: list[str], reviewed_hash: str | None 
         return prompt
     result = prompt + "\n\nREVIEW CRITERIA:\n" + json.dumps(
         {f"criterion-{index + 1}": text for index, text in enumerate(criteria)}, ensure_ascii=False)
+    if any(text.startswith('Forbidden native flow label: ') for text in criteria):
+        result += ('\nForbidden native flow label forbids an exact case-sensitive flow_steps label in '
+                   'every native slide. Do not merely rename a wrong actor: correct the workflow to '
+                   'match the task. This literal guard does not establish general actor/order correctness.')
     if any(re.fullmatch(r"Maximum retained draft words: [1-9][0-9]{0,5}", text) for text in criteria):
         result += ("\nMaximum retained draft words is an inclusive limit on whitespace-delimited words "
                    "in the entire retained draft, including headings, markup, JSON and appended verdicts. "
@@ -889,6 +898,9 @@ def validate_draft_review(output: str, author: dict, criteria: list[str], review
         return {**record, "error_code": code, "error": message, **positions}
 
     for criterion in criteria:
+        if (criterion.strip().casefold().startswith('forbidden native flow label')
+                and not re.fullmatch(r'Forbidden native flow label: \S[^\n]*', criterion)):
+            return invalid('review_flow_label_format', 'Use Forbidden native flow label: followed by one exact nonempty label.')
         if (criterion.strip().casefold().startswith('native flow evidence')
                 and not re.fullmatch(r'Native flow evidence: \S.*', criterion)):
             return invalid('review_flow_evidence_format',
@@ -927,6 +939,20 @@ def validate_draft_review(output: str, author: dict, criteria: list[str], review
         if item.result == "pass" and not item.evidence_quotes:
             return invalid("review_missing_evidence", "Each passing criterion requires an exact quotation from the retained draft.")
         criterion_number = int(item.criterion_id.split("-")[1])
+        forbidden = criteria[criterion_number - 1]
+        if artifact_paragraphs is None and forbidden.startswith('Forbidden native flow label: '):
+            try:
+                outline = parse_presentation_outline(author['output'])
+            except (ValueError, TypeError):
+                return invalid('review_flow_label', 'Forbidden native flow label requires a valid native outline.')
+            label = forbidden.removeprefix('Forbidden native flow label: ')
+            positions = [index for index, slide in enumerate(outline.slides, 1) if label in slide.flow_steps]
+            record.setdefault('deterministic_checks', []).append({
+                'criterion_id': item.criterion_id, 'kind': 'forbidden_native_flow_label',
+                'slide_positions': positions, 'state': 'present' if positions else 'absent'})
+            if positions and item.result == 'pass':
+                return invalid('review_flow_label', 'A forbidden native flow label is present; revise the workflow before passing.',
+                               criterion_number=criterion_number)
         if (item.result == 'pass' and artifact_paragraphs is None
                 and criteria[criterion_number - 1].startswith('Native flow evidence: ')):
             try:

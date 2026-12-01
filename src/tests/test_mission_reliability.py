@@ -2636,7 +2636,7 @@ def test_scale_fixture_preserves_identity_consent_scope() -> None:
     bots = ['author', 'reviewer']
     payload = mission_payload(bots)
     parsed = MissionInput.model_validate(payload)
-    assert len(parsed.review_criteria) == 5
+    assert len(parsed.review_criteria) == 6
     assert 'holder approves those specific attributes' in parsed.prompt
     assert 'permission to distribute the presentation' in parsed.review_criteria[1]
     assert 'unfinished clause' in parsed.review_criteria[2]
@@ -3597,3 +3597,37 @@ def test_lifecycle_fixture_requirement_reaches_author_and_reviewer() -> None:
         assert 'including refusal logs' in prompt
     assert parsed.expected_slide_count == 18
     assert parsed.exact_duration_seconds == 1800
+
+
+@pytest.mark.parametrize('label,result,expected', [
+    ('Holder initiates new request', 'pass', 'invalid'),
+    ('Verifier initiates new request', 'pass', 'criteria_pass'),
+    ('Verifier initiates new request', 'fail', 'needs_revision'),
+    ('holder initiates new request', 'pass', 'criteria_pass'),
+])
+def test_explicit_forbidden_flow_label(label: str, result: str, expected: str) -> None:
+    """Exact opt-in labels block false passes without pretending to parse arbitrary semantics."""
+    from src.app import draft_hash, validate_draft_review
+    outline = timed_outline(60, 0)
+    outline['slides'][0]['flow_steps'] = [label, 'Holder reviews purpose']
+    raw = json.dumps(outline)
+    review = json.dumps({'draft_hash': draft_hash(raw), 'criteria': [{'criterion_id': 'criterion-1',
+        'result': result, 'reason': 'Synthetic assessment', 'evidence_quotes': [label]}]})
+    checked = validate_draft_review(review, {'output': raw, 'status': 'completed', 'bulter_id': 'a',
+        'section_id': 'section-1', 'draft_revision': 1},
+        ['Forbidden native flow label: Holder initiates new request'], 'r')
+    assert checked['state'] == expected
+    assert checked['deterministic_checks'][0]['slide_positions'] == ([1] if label.startswith('Holder') else [])
+
+
+@pytest.mark.parametrize('criterion,budget', [
+    ('Forbidden native flow label:', 60),
+    ('forbidden native flow label: label', 60),
+    ('Forbidden native flow label: label', None),
+])
+def test_forbidden_flow_label_requires_explicit_valid_scope(criterion: str, budget: int | None) -> None:
+    """Reject malformed/untimed requirements before inference."""
+    from src.app import MissionInput
+    with pytest.raises(ValueError, match='Forbidden native flow label'):
+        MissionInput(prompt='Synthetic task', bulter_ids=['a', 'b'], review_criteria=[criterion],
+                     duration_budget_seconds=budget)
