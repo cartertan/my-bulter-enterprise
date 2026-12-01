@@ -1014,7 +1014,7 @@ class NativeSlideRepair(StrictInput):
     slide_id: str = Field(min_length=1, max_length=40)
     body: str = Field(min_length=1, max_length=4000)
     speaker_notes: str = Field(max_length=4000)
-    flow_steps: list[str] = Field(max_length=5)
+    flow_steps: list[Annotated[str, Field(min_length=1, max_length=50)]] = Field(max_length=5)
 
 
 class NativeRevisionRepair(StrictInput):
@@ -1069,6 +1069,9 @@ def apply_native_repair(draft: str, output: str) -> str:
             if edit.slide_id in seen or edit.slide_id not in slides:
                 raise ValueError('slide')
             seen.add(edit.slide_id)
+            ceiling = PANEL_BODY_LIMIT if edit.flow_steps or slides[edit.slide_id].get('image_id') else BODY_LIMIT
+            if len(edit.body) > ceiling or len(edit.flow_steps) == 1:
+                raise ValueError('repair layout')
             slides[edit.slide_id].update(body=edit.body, speaker_notes=edit.speaker_notes, flow_steps=edit.flow_steps)
         result = json.dumps(edited, ensure_ascii=False, separators=(',', ':'))
         validated = parse_presentation_outline(result)

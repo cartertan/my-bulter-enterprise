@@ -3719,3 +3719,23 @@ def test_targeted_repair_schema_bounds_composition_body(flow: bool) -> None:
     repair['edits'][0]['body'] += 'x'
     with pytest.raises(ValidationError):
         validator.validate(repair)
+
+
+@pytest.mark.parametrize('flow,body_length,valid', [
+    ([], 700, True), ([], 701, False),
+    (['Request', 'Review'], 420, True), (['Request', 'Review'], 421, False),
+    (['Request'], 100, False), (['x' * 51, 'Review'], 100, False),
+])
+def test_targeted_repair_enforces_resulting_layout_without_provider_grammar(flow: list[str], body_length: int, valid: bool) -> None:
+    """Provider output cannot bypass layout bounds by omitting or ignoring the grammar."""
+    from src.app import apply_native_repair, draft_hash
+    outline = timed_outline(60, 0)
+    raw = json.dumps(outline)
+    output = json.dumps({'draft_hash': draft_hash(raw), 'edits': [{'slide_id': outline['slides'][0]['slide_id'],
+        'body': 'x' * body_length, 'speaker_notes': '', 'flow_steps': flow}]})
+    if valid:
+        assert json.loads(apply_native_repair(raw, output))['slides'][0]['body'] == 'x' * body_length
+    else:
+        with pytest.raises(ValueError, match='No edit was applied'):
+            apply_native_repair(raw, output)
+    assert json.loads(raw) == outline
