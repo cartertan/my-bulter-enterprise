@@ -1052,6 +1052,13 @@ def native_repair_schema(draft: str) -> dict:
     # The full composition check still validates each applied slide independently.
     ceiling = PANEL_BODY_LIMIT if any(s.flow_steps or s.image_id for s in outline.slides) else BODY_LIMIT
     schema['$defs']['NativeSlideRepair']['properties']['body']['maxLength'] = ceiling
+    # Edits may add a flow to a previously plain slide. Bound the resulting
+    # layout in the grammar too, so an otherwise valid edit need not fail later.
+    schema['$defs']['NativeSlideRepair']['anyOf'] = [
+        {'properties': {'flow_steps': {'maxItems': 0}}},
+        {'properties': {'flow_steps': {'minItems': 2},
+                        'body': {'maxLength': PANEL_BODY_LIMIT}}},
+    ]
     return schema
 
 

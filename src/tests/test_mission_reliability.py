@@ -3721,6 +3721,32 @@ def test_targeted_repair_schema_bounds_composition_body(flow: bool) -> None:
         validator.validate(repair)
 
 
+@pytest.mark.parametrize('count,body_length,valid', [
+    (0, 700, True), (1, 100, False), (2, 420, True),
+    (2, 421, False), (5, 420, True), (6, 100, False),
+])
+def test_repair_grammar_matches_new_flow_layout(count: int, body_length: int, valid: bool) -> None:
+    """Adding a flow must respect the panel ceiling before provider output is applied."""
+    from jsonschema import Draft202012Validator
+    from src.app import native_repair_schema, apply_native_repair, draft_hash
+    from src.presentation_builder import compose_presentation
+    outline = timed_outline(60, 0)
+    outline['slides'][0]['flow_steps'] = []
+    draft = json.dumps(outline)
+    repair = {'draft_hash': draft_hash(draft), 'edits': [{
+        'slide_id': outline['slides'][0]['slide_id'], 'body': 'x' * body_length,
+        'speaker_notes': '', 'flow_steps': [f'Step {i}' for i in range(count)]}]}
+    schema = native_repair_schema(draft)
+    Draft202012Validator.check_schema(schema)
+    assert Draft202012Validator(schema).is_valid(repair) is valid
+    if valid:
+        applied = apply_native_repair(draft, json.dumps(repair))
+        assert compose_presentation(json.loads(applied), []).startswith(b'PK')
+    else:
+        with pytest.raises(ValueError, match='No edit was applied'):
+            apply_native_repair(draft, json.dumps(repair))
+
+
 @pytest.mark.parametrize('flow,body_length,valid', [
     ([], 700, True), ([], 701, False),
     (['Request', 'Review'], 420, True), (['Request', 'Review'], 421, False),
