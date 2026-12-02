@@ -3747,6 +3747,22 @@ def test_repair_grammar_matches_new_flow_layout(count: int, body_length: int, va
             apply_native_repair(draft, json.dumps(repair))
 
 
+def test_repair_grammar_branches_require_complete_edits() -> None:
+    """Branch-selecting local compilers must retain identity, body and note fields."""
+    from jsonschema import Draft202012Validator
+    from src.app import native_repair_schema
+    schema = native_repair_schema(json.dumps(timed_outline(60, 0)))
+    for branch in schema['$defs']['NativeSlideRepair']['anyOf']:
+        validator = Draft202012Validator(branch)
+        assert not validator.is_valid({'flow_steps': ['Refuse', 'Close']})
+        assert not validator.is_valid({'flow_steps': []})
+        edit = {'slide_id': 'slide-1', 'body': 'Refusal closes locally.',
+                'speaker_notes': '', 'flow_steps': [] if branch['properties']['flow_steps'].get('maxItems') == 0 else ['Refuse', 'Close']}
+        assert validator.is_valid(edit)
+        assert not validator.is_valid({**edit, 'slide_id': 'unknown'})
+        assert not validator.is_valid({**edit, 'duration_seconds': 60})
+
+
 @pytest.mark.parametrize('flow,body_length,valid', [
     ([], 700, True), ([], 701, False),
     (['Request', 'Review'], 420, True), (['Request', 'Review'], 421, False),

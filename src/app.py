@@ -1054,11 +1054,15 @@ def native_repair_schema(draft: str) -> dict:
     schema['$defs']['NativeSlideRepair']['properties']['body']['maxLength'] = ceiling
     # Edits may add a flow to a previously plain slide. Bound the resulting
     # layout in the grammar too, so an otherwise valid edit need not fail later.
-    schema['$defs']['NativeSlideRepair']['anyOf'] = [
-        {'properties': {'flow_steps': {'maxItems': 0}}},
-        {'properties': {'flow_steps': {'minItems': 2},
-                        'body': {'maxLength': PANEL_BODY_LIMIT}}},
-    ]
+    # Some grammar compilers choose an anyOf branch without intersecting its
+    # siblings. Each branch must therefore carry the complete required object.
+    repair = schema['$defs']['NativeSlideRepair']
+    plain = json.loads(json.dumps(repair))
+    flow = json.loads(json.dumps(repair))
+    plain['properties']['flow_steps']['maxItems'] = 0
+    flow['properties']['flow_steps']['minItems'] = 2
+    flow['properties']['body']['maxLength'] = PANEL_BODY_LIMIT
+    repair['anyOf'] = [plain, flow]
     return schema
 
 
