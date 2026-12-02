@@ -2,6 +2,15 @@
 
 ### Objective and release policy
 
+### Current delivery priority — 2 December 2026
+
+- Carter requests a usable local version for daily work now, with identified issues remediated on weekends rather than blocking all use. Preserve functional drafting, source-based work, permitted memory, review and export paths; prioritize concrete usage blockers over new features or exhaustive model-semantic checks.
+- Background remediation is scheduled Saturday and Sunday at 00:00, 04:00, 08:00, 12:00, 16:00 and 20:00 Singapore time. Keep existing draft-branch, privacy, consent and no-merge/no-release constraints. Model agreement remains separate from human acceptance.
+- The local service was stopped and was restarted through scripts/run.sh. The actual browser console loaded existing agents and mission setup. A synthetic everyday drafting mission completed using a local model; its output met the short email brief. Browser Word download succeeded, and package integrity plus presence of the generated draft were independently checked. No message was sent and no paid call was made.
+- This establishes current console access and basic drafting/export usability, not verification of every workflow. The existing 896-test gate and prior artifact checks remain supporting evidence. Complex presentation semantics, broader browser/research/personalization checks remain open; these limitations must be visible rather than described as resolved. Start the local app with `zsh scripts/run.sh` if it is stopped, then open `http://127.0.0.1:8765`.
+
+### Original remediation objective
+
 Deliver a trustworthy local author/reviewer workflow that can eventually create and validate a template-based presentation. A successful model call, model agreement and a user-accepted deliverable are different outcomes. Keep them separate in storage, UI and release claims.
 
 The initial acceptance exercise failed despite passing unit tests. Failures included unsupported team/template combinations, output exhaustion before review, incorrect arithmetic, unsupported citations, irrelevant demo memory and missing rendered artifacts. Reproduce these with synthetic fixtures; never publish the original customer template, personal notes or mission database.
