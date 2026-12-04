@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: opening saved results — 5 December 2026
+
+- Saved mission activation previously rendered the result below the composer/activity list without moving to it. With long briefs and many notes, an activation could appear to do nothing. Explicit history selection now focuses and scrolls to the result panel. Passive refresh still renders in place; missing/hidden details do not receive focus. No saved mission or model output is changed.
+- Added an executable JavaScript regression exercising the real history-button callback, selected ID, result focus/scroll, passive refresh and hidden-panel guard. Release checks pass: 898 tests, three JavaScript syntax checks and 80 allowlisted files, with the existing Starlette/httpx warning. Confirmed the running loopback application serves the new handler. Browser visual/keyboard validation remains pending; handler tests do not establish rendered acceptance.
+- This is a bounded daily-use navigation fix. Remaining semantic/research/personalization validation stays open. No model calls, paid calls, private publication, merge/release or issue closure.
+
 ### Daily usability: unavailable note list — 5 December 2026
 
 - The observed daily-use mission composer showed 124 disabled note rows for a private-memory assistant, pushing subsequent controls far below the brief. Unavailable, unselected notes now sit inside a collapsed native disclosure with a count. Eligible notes remain selectable; selected but revoked notes stay visible and removable. Backend permissions and selected-note semantics are unchanged.

@@ -256,3 +256,38 @@ assert.equal(target.children.filter(x=>x.tag==='label').length,125);
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_explicit_mission_selection_reaches_result_panel() -> None:
+    """History activation brings results into view without changing passive refresh."""
+    import subprocess
+    import shutil
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function openMission('):source.index('function missionStatusLabel(')]
+    script = function + """
+const assert = require('node:assert/strict');
+let selectedMission = null;
+let rendered = 0, focused = 0, scrolled = 0;
+const detail = {hidden:false, focus(options){assert.equal(options.preventScroll,true);focused++},scrollIntoView(){scrolled++}};
+const list = {items:[],replaceChildren(){this.items=[]},append(item){this.items.push(item)}};
+const $ = selector => selector === '#mission-detail' ? detail : list;
+const renderDetail = () => {rendered++};
+const button = (text, cls, action) => ({action,append(){}});
+const el = () => ({});
+const missionStatusLabel = status => status;
+const state = {missions:[{id:'synthetic',status:'completed',prompt:'Long brief',team:[],created:0}]};
+renderMissions();
+assert.equal(focused,0); assert.equal(scrolled,0);
+list.items[0].action();
+assert.equal(selectedMission,'synthetic'); assert.equal(detail.tabIndex,-1);
+assert.equal(focused,1); assert.equal(scrolled,1);
+renderMissions();
+assert.equal(focused,1); assert.equal(scrolled,1);
+detail.hidden=true;
+openMission('missing');
+assert.equal(focused,1); assert.equal(scrolled,1);
+assert.equal(rendered,4);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)

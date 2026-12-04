@@ -218,10 +218,21 @@ function renderRequiredMemory() {
     target.append(unavailable);
   }
 }
+function openMission(identifier) {
+  selectedMission = identifier;
+  renderDetail();
+  const detail = $('#mission-detail');
+  if (detail.hidden) return;
+  // Explicit selection should reach the result even below a long activity list.
+  // Polling still renders in place, without stealing focus or moving the page.
+  detail.tabIndex = -1;
+  detail.focus({preventScroll: true});
+  detail.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
 function renderMissions() {
   $('#mission-list').replaceChildren();
   for (const mission of state.missions) {
-    const item = button('', 'mission-item', () => {selectedMission = mission.id; renderDetail();});
+    const item = button('', 'mission-item', () => openMission(mission.id));
     item.append(el('span', `badge ${['failed', 'completed_with_issues'].includes(mission.status) ? 'cloud' : ''}`, missionStatusLabel(mission.status)), el('p', '', mission.prompt), el('small', '', `${mission.team.map(b => b.name).join(' → ')} · ${new Date(mission.created).toLocaleString()}`));
     $('#mission-list').append(item);
   }
