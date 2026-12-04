@@ -185,6 +185,9 @@ function renderTeam() {
 }
 function renderRequiredMemory() {
   const target = $('#required-memory-picker');
+  // Running missions refresh the composer every 1.2 seconds. Preserve the
+  // user's disclosure choice instead of repeatedly closing a list being read.
+  const unavailableOpen = target.querySelector('details')?.open || false;
   target.hidden = !state.capabilities?.required_memory;
   target.replaceChildren();
   if (target.hidden) return;
@@ -192,6 +195,7 @@ function renderRequiredMemory() {
   const bots = team.map(id => state.bulters.find(b => b.id === id));
   const useCloud = bots.some(bot => cloud(bot.provider));
   const unavailable = document.createElement('details');
+  unavailable.open = unavailableOpen;
   const unavailableSummary = document.createElement('summary');
   unavailable.append(unavailableSummary);
   let unavailableCount = 0;

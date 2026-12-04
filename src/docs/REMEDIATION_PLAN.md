@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: preserve note disclosure during refresh — 5 December 2026
+
+- Follow-up inspection found the running-mission 1.2-second refresh rebuilds the required-note picker, closing the new unavailable-notes disclosure while it is being read. Rendering now preserves its current open/closed state, while initial render remains collapsed. Permission and selection checks are unchanged.
+- Extended the existing executable UI regression to open, refresh, close and refresh the disclosure. Release gate passes 898 tests, three JavaScript checks and 80 allowlisted files, with the existing Starlette/httpx warning. Confirmed the running local app serves the new code; actual browser rendering remains unverified. No additional model calls or runtime data changes.
+- Scope remains everyday usability. Other recorded acceptance gaps remain open; no paid calls, private publication, merge/release or issue closure.
+
 ### Daily usability: opening saved results — 5 December 2026
 
 - Saved mission activation previously rendered the result below the composer/activity list without moving to it. With long briefs and many notes, an activation could appear to do nothing. Explicit history selection now focuses and scrolls to the result panel. Passive refresh still renders in place; missing/hidden details do not receive focus. No saved mission or model output is changed.
