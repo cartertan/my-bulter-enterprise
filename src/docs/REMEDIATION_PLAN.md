@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: unavailable note list — 5 December 2026
+
+- The observed daily-use mission composer showed 124 disabled note rows for a private-memory assistant, pushing subsequent controls far below the brief. Unavailable, unselected notes now sit inside a collapsed native disclosure with a count. Eligible notes remain selectable; selected but revoked notes stay visible and removable. Backend permissions and selected-note semantics are unchanged.
+- Added an executable JavaScript regression with 124 unavailable notes, a permitted private note, a revoked selected note, deselection and switching to shared-memory access. Release checks pass: 897 tests, three JavaScript syntax checks and 80 allowlisted files; existing Starlette/httpx warning remains. No model calls needed. This validates UI construction and interaction handlers, not rendered visual acceptance.
+- The loopback service was stopped again; restored it as a detached process using the existing run script and confirmed the updated static application code is served. No persistent login/startup configuration was installed. Browser visual verification remains pending; broader presentation/research/personalization limitations remain open. No paid calls, runtime publication, merge/release or issue closure.
+
 ### Objective and release policy
 
 ### Current delivery priority — 2 December 2026

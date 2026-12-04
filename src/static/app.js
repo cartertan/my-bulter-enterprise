@@ -191,6 +191,10 @@ function renderRequiredMemory() {
   target.append(el('h3', '', 'Required notes'), el('p', 'help', 'Select up to 20 notes to use only these notes in every step. None selected uses automatic retrieval, excluding marked demos. Required notes must be permitted for every selected Bulter.'));
   const bots = team.map(id => state.bulters.find(b => b.id === id));
   const useCloud = bots.some(bot => cloud(bot.provider));
+  const unavailable = document.createElement('details');
+  const unavailableSummary = document.createElement('summary');
+  unavailable.append(unavailableSummary);
+  let unavailableCount = 0;
   for (const memory of state.memories) {
     if (!memory.active && !requiredMemory.has(memory.id)) continue;
     const allowed = memory.active && bots.length > 0 && (!useCloud || memory.cloud_allowed)
@@ -204,7 +208,14 @@ function renderRequiredMemory() {
       if (input.checked) requiredMemory.add(memory.id); else requiredMemory.delete(memory.id);
     });
     row.append(input, el('span', '', `${memory.title} · ${memory.category || 'reference'}${allowed ? '' : ' · not permitted for this team'}`));
-    target.append(row);
+    // Keep selected notes visible so revoked selections can still be removed.
+    // Unselectable notes should not bury the brief and Start mission control.
+    if (!allowed && !input.checked) { unavailable.append(row); unavailableCount += 1; }
+    else target.append(row);
+  }
+  if (unavailableCount) {
+    unavailableSummary.textContent = `${unavailableCount} notes unavailable for this team`;
+    target.append(unavailable);
   }
 }
 function renderMissions() {

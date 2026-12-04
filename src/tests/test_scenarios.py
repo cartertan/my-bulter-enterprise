@@ -213,3 +213,46 @@ assert.equal(attemptDescription({}), '');
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_unavailable_memory_does_not_bury_mission_controls() -> None:
+    """Collapse unselectable notes while keeping revoked selections removable."""
+    import subprocess
+    import shutil
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function renderRequiredMemory()'):source.index('function renderMissions()')]
+    script = function + """
+const assert = require('node:assert/strict');
+function element(tag) { return {tag, children:[], handlers:{}, append(...items){this.children.push(...items)}, replaceChildren(){this.children=[]}, addEventListener(name,fn){this.handlers[name]=fn}}; }
+const document = {createElement:element};
+const target = element('div');
+const $ = () => target;
+const el = (tag, cls, text) => Object.assign(element(tag), {textContent:text});
+const cloud = provider => provider === 'openai';
+const notify = () => {};
+const team = ['bot'];
+const requiredMemory = new Set(['revoked']);
+const state = {capabilities:{required_memory:true}, bulters:[{id:'bot',provider:'ollama',shared_memory:false}], memories:[
+ {id:'own',title:'Own',active:true,owner_id:'bot'},
+ {id:'revoked',title:'Revoked',active:false,owner_id:'bot'},
+ ...Array.from({length:124},(_,i)=>({id:'shared'+i,title:'Shared '+i,active:true,owner_id:null}))]};
+renderRequiredMemory();
+const details = target.children.find(x=>x.tag==='details');
+assert.equal(details.children.length,125);
+assert.equal(details.open,undefined);
+assert.match(details.children[0].textContent,/124 notes unavailable/);
+const rows = target.children.filter(x=>x.tag==='label');
+assert.equal(rows.length,2);
+assert.equal(rows[0].children[0].disabled,false);
+const revoked = rows[1].children[0];
+assert.equal(revoked.disabled,false);
+revoked.checked=false; revoked.handlers.change();
+assert.equal(requiredMemory.has('revoked'),false);
+state.bulters[0].shared_memory=true;
+renderRequiredMemory();
+assert.equal(target.children.some(x=>x.tag==='details'),false);
+assert.equal(target.children.filter(x=>x.tag==='label').length,125);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
