@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: local preference-to-Word workflow — 5 December 2026
+
+- Ran an isolated application API mission with two real local Qwen calls: author followed by reviewer, a pinned synthetic writing preference, and an unrelated demo note. The brief asked for a planning summary with an unassigned owner/date. Both steps completed and retained only the selected note ID with its exact revision provenance; acceptance remained not_assessed. No existing user mission, personal memory or provider configuration was modified.
+- Independently read both outputs: each used Decision and Next action headings, stayed under 100 words, preserved the supplied review-before-workshop sequence and did not invent an owner/date. The reviewer added a short review preamble before the final draft; this is usable review output but not a clean final-only response. Neither output contained the demo marker. This validates this synthetic preference handoff, not universal personalization or model-review accuracy.
+- Word export through the application returned HTTP 200 (37,100 bytes); ZIP integrity passed and the generated Decision text was present in document XML. This checks generation, handoff, persisted provenance and export together, not visual Word layout or browser controls. Private scratch evidence retained locally; no raw mission data published.
+- Release gate rerun: 898 tests, three JavaScript checks and 80 allowlisted files pass; existing Starlette/httpx warning remains. Validation-only slice with no production changes or redundant regression tests. Remaining browser, representative research and complex presentation acceptance gaps remain open. Two local calls, no paid calls, merge/release or issue closure.
+
 ### Daily usability: preserve note disclosure during refresh — 5 December 2026
 
 - Follow-up inspection found the running-mission 1.2-second refresh rebuilds the required-note picker, closing the new unavailable-notes disclosure while it is being read. Rendering now preserves its current open/closed state, while initial render remains collapsed. Permission and selection checks are unchanged.
