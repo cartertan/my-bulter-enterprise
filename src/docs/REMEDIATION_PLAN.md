@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: explicit public-source summary and export — 5 December 2026
+
+- Exercised the real application connector in an isolated database. The RFC 5280 HTML information page was rejected with HTTP 400 for exceeding the 256 KiB response limit; no inference followed that failed retrieval. Kept the limit intact. This documents a real source-size limitation, not a successful research run on that page.
+- A separate request for the official RFC 2119 plain-text document succeeded, retaining all 4,723 characters without truncation and recording public HTTPS/static-text provenance. Selected that evidence in a local Qwen mission. The mission completed with acceptance not_assessed and produced a concise summary of MUST, SHOULD and MAY, identified the source URL/retrieval date, disclaimed product-compliance proof and stated that no other sources were searched. Independent reading found the requested distinctions present; no claim of autonomous research or comprehensive standards analysis is made.
+- Application Word export returned HTTP 200 (37,320 bytes) with valid ZIP integrity. This verifies explicit public retrieval, evidence selection, local summarization and export together on one short primary source. Browser interaction, Word visual layout and representative multi-source comparative research remain unverified. Existing personal data/configuration were untouched; private scratch evidence was not published.
+- Release gate: 898 tests, three JavaScript checks and 80 allowlisted files pass; existing Starlette/httpx warning remains. Validation-only slice, one local model call, no redundant tests or production changes. No paid calls, merge/release or issue closure.
+
 ### Daily usability: local preference-to-Word workflow — 5 December 2026
 
 - Ran an isolated application API mission with two real local Qwen calls: author followed by reviewer, a pinned synthetic writing preference, and an unrelated demo note. The brief asked for a planning summary with an unassigned owner/date. Both steps completed and retained only the selected note ID with its exact revision provenance; acceptance remained not_assessed. No existing user mission, personal memory or provider configuration was modified.
