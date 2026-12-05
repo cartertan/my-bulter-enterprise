@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: reviewed PowerPoint text edit — 6 December 2026
+
+- Exercised the actual application upload/edit/review/export API path on a synthetic one-slide PowerPoint with a safe HTTPS citation link. Two local Qwen calls completed. The author made the requested exact replacement and the reviewer returned criteria_pass bound to the generated artifact; acceptance remained not_assessed.
+- Independently checked that export returned HTTP 200 (27,718 bytes), the exported hash equals both mission and reviewer artifact hashes, and the extracted slide text is exactly the requested replacement. ZIP member sets are identical; only ppt/slides/slide1.xml changed. The citation relationship, masters, layouts and every other package member are byte-identical to the source.
+- This extends the prior Word validation to PowerPoint text edits. It does not establish arbitrary slide redesign, long-text fit, rendered fidelity or general semantic review. As in the Word trial, reviewer evidence quoted the serialized projection; independent exact-text/package comparisons establish this narrow result. Browser and rendered visual checks remain open.
+- Release gate: 898 tests, three JavaScript checks and 80 allowlisted files pass; existing Starlette/httpx warning remains. Validation-only slice without redundant tests or production changes. Two local calls, no paid calls, personal/customer data, merge/release or issue closure. Scratch mission data retained locally only.
+
 ### Daily usability: local reviewed Office edit — 5 December 2026
 
 - Ran the actual application attachment/edit/review/export API path in an isolated database with a synthetic Word document containing a safe HTTPS citation link. Two local Qwen calls completed: the author proposed the exact requested paragraph replacement and the reviewer passed its exact-text criterion. Acceptance remained not_assessed; no existing user mission or customer template was used.
