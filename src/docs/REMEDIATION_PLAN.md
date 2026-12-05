@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: local reviewed Office edit — 5 December 2026
+
+- Ran the actual application attachment/edit/review/export API path in an isolated database with a synthetic Word document containing a safe HTTPS citation link. Two local Qwen calls completed: the author proposed the exact requested paragraph replacement and the reviewer passed its exact-text criterion. Acceptance remained not_assessed; no existing user mission or customer template was used.
+- Independently verified exported text equals the requested replacement, exported bytes match the mission artifact SHA-256, and the reviewer is bound to that same hash. ZIP member sets match the input; only word/document.xml changed. The citation relationship and every other package part remained byte-identical. Export returned HTTP 200.
+- The review quoted the serialized artifact projection rather than just the paragraph; the current Office edit review accepted that exact projection evidence. This test establishes the requested simple replacement and artifact binding by independent comparison, not broader reviewer quality or arbitrary template/layout fidelity. Browser controls and rendered Word layout were not assessed.
+- Release gate: 898 tests, three JavaScript checks and 80 allowlisted files pass, with the existing Starlette/httpx warning. Validation-only slice; no redundant regression or production change. Two local calls, no paid calls, private publication, merge/release or issue closure. Remaining recorded acceptance gaps stay open.
+
 ### Daily usability: explicit public-source summary and export — 5 December 2026
 
 - Exercised the real application connector in an isolated database. The RFC 5280 HTML information page was rejected with HTTP 400 for exceeding the 256 KiB response limit; no inference followed that failed retrieval. Kept the limit intact. This documents a real source-size limitation, not a successful research run on that page.
