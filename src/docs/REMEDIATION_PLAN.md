@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: browser navigation validation — 6 December 2026
+
+- Opened the running loopback console in a fresh background browser tab. The dashboard loaded and the private-memory assistant's Start a mission action opened the composer with that assistant selected. The 124 unavailable notes were collapsed by default; opening the native disclosure exposed 124 disabled inputs, and closing it hid them again. No note permissions or selections were changed.
+- Opened the existing synthetic daily-use email result from mission history. Keyboard focus moved to the mission-detail panel. After smooth scrolling settled, its top was at the viewport top; visual inspection showed the full email, export controls, completed execution and separate unassessed acceptance message without clipping. This verifies the previously pending browser path for collapsed notes and explicit history navigation.
+- No mission was submitted and no model calls or runtime records were changed. Polling-time disclosure preservation remains covered by the executable UI regression, not a new running-mission browser check. This does not establish all keyboard flows, responsive layouts, Office rendering, representative research or general model-review accuracy. Existing unresolved acceptance criteria remain open.
+- Release gate: 898 tests, three JavaScript syntax checks and 80 allowlisted source files pass; existing Starlette/httpx deprecation warning remains. Validation-only slice; no redundant unit test or production change. No private notes, runtime records or screenshots are published; no paid calls, merge or release.
+
 ### Daily usability: reviewed PowerPoint text edit — 6 December 2026
 
 - Exercised the actual application upload/edit/review/export API path on a synthetic one-slide PowerPoint with a safe HTTPS citation link. Two local Qwen calls completed. The author made the requested exact replacement and the reviewer returned criteria_pass bound to the generated artifact; acceptance remained not_assessed.
