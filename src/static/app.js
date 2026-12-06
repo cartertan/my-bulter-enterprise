@@ -223,6 +223,8 @@ function renderRequiredMemory() {
   }
 }
 function openMission(identifier) {
+  // A stale history action must not clear the current result or focus an empty panel.
+  if (!state.missions.some(mission => mission.id === identifier)) return;
   selectedMission = identifier;
   renderDetail();
   const detail = $('#mission-detail');

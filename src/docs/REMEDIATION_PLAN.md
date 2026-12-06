@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: reject stale history activation — 6 December 2026
+
+- Inspection found that the missing-result guard in history activation depended on a hidden panel, but renderDetail does not hide the panel when the selected mission is absent. A missing/stale identifier could therefore clear the current result and move focus to an empty panel. Activation now verifies the identifier against the current mission list before changing selection or rendering.
+- Strengthened the existing executable JavaScript regression: missing identifiers and a retained callback after list removal preserve selection/render/focus/scroll counts; valid selection, passive refresh and hidden-panel behavior remain covered. The revised regression failed before the fix and passed afterward. This is a defensive navigation edge case, not evidence of mission data loss or a newly observed user incident.
+- Release gate: 898 tests, three JavaScript syntax checks and 80 allowlisted source files pass; existing Starlette/httpx warning remains. Reviewed the diff and confirmed the running local app serves the guard. No new browser race reproduction, model calls or runtime edits. Remaining acceptance stays open; no private publication, merge or release.
+
 ### Daily usability: browser navigation validation — 6 December 2026
 
 - Opened the running loopback console in a fresh background browser tab. The dashboard loaded and the private-memory assistant's Start a mission action opened the composer with that assistant selected. The 124 unavailable notes were collapsed by default; opening the native disclosure exposed 124 disabled inputs, and closing it hid them again. No note permissions or selections were changed.

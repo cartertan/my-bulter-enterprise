@@ -290,8 +290,19 @@ assert.equal(selectedMission,'synthetic'); assert.equal(detail.tabIndex,-1);
 assert.equal(focused,1); assert.equal(scrolled,1);
 renderMissions();
 assert.equal(focused,1); assert.equal(scrolled,1);
-detail.hidden=true;
 openMission('missing');
+assert.equal(focused,1); assert.equal(scrolled,1);
+assert.equal(selectedMission,'synthetic');
+assert.equal(rendered,3);
+// A stale history callback must not replace the current result or move focus.
+const staleAction=list.items[0].action;
+state.missions=[];
+staleAction();
+assert.equal(focused,1); assert.equal(scrolled,1);
+assert.equal(rendered,3);
+state.missions=[{id:'synthetic'}];
+detail.hidden=true;
+openMission('synthetic');
 assert.equal(focused,1); assert.equal(scrolled,1);
 assert.equal(rendered,4);
 """
