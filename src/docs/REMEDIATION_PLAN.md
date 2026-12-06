@@ -1,5 +1,13 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: rendered reviewed Word edit — 6 December 2026
+
+- Re-exported the prior isolated synthetic Word-edit mission through the authenticated application endpoint. HTTP 200 bytes matched both the mission and reviewer artifact hash. Converted that exact DOCX to a local PDF with a fresh LibreOffice profile, then rasterized and inspected its single page. No document was rebuilt outside the app and no new inference was requested.
+- The full requested replacement, Review owner and due date are not assigned., is visible without observed clipping or overlap. Independent PDF extraction found the exact text and the retained synthetic HTTPS citation target. The hyperlink remains active in PDF metadata although the fixture's text has plain black styling. Rendered font is Caladea-Regular; source-font fidelity is not established.
+- This completes the narrow rendered check for the earlier simple Word replacement, not complex tables, long replacements or arbitrary customer templates. Acceptance remains not_assessed. Private render evidence stays local; remaining browser/research and broader artifact acceptance stays open. Validation-only slice without redundant tests or production changes; no paid calls, private publication, merge/release or issue closure.
+
+- Release gate rerun: 898 tests, three JavaScript syntax checks and 80 allowlisted source files pass; existing Starlette/httpx deprecation warning remains.
+
 ### Daily usability: rendered reviewed PowerPoint edit — 6 December 2026
 
 - Re-exported the prior isolated synthetic PowerPoint-edit mission through the authenticated application endpoint. HTTP 200 output matched the artifact hash retained by the mission and reviewer. Rendered those exact bytes with the existing local hash-verifying renderer; no replacement deck was created outside the app and no further model calls were made.
