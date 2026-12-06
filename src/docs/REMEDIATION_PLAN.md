@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: rendered reviewed PowerPoint edit — 6 December 2026
+
+- Re-exported the prior isolated synthetic PowerPoint-edit mission through the authenticated application endpoint. HTTP 200 output matched the artifact hash retained by the mission and reviewer. Rendered those exact bytes with the existing local hash-verifying renderer; no replacement deck was created outside the app and no further model calls were made.
+- Inspected the single rendered slide: the requested Scope review pending. text is visible as a blue underlined link, with no observed clipping or overlap. PDF extraction found its complete text without missing fragments or glyph warnings; independently checked that the PDF hyperlink retained the synthetic HTTPS citation target. The renderer used Carlito, so this is not a source-font-fidelity claim. The generated report's pending visual-inspection field is unchanged; this paragraph records the separate inspection.
+- This closes the narrow rendered check for the earlier simple text replacement, not arbitrary templates, long replacements or complete presentation semantics. User acceptance remains not_assessed. Local PDF/PNG/report and runtime records remain private. Broader Office/browser/research acceptance limitations stay open.
+- Release gate rerun: 898 tests, three JavaScript syntax checks and 80 allowlisted source files pass; existing Starlette/httpx warning remains. Validation-only slice without redundant tests or production changes; no paid calls, private publication, merge/release or issue closure.
+
 ### Daily usability: reject stale history activation — 6 December 2026
 
 - Inspection found that the missing-result guard in history activation depended on a hidden panel, but renderDetail does not hide the panel when the selected mission is absent. A missing/stale identifier could therefore clear the current result and move focus to an empty panel. Activation now verifies the identifier against the current mission list before changing selection or rendering.
