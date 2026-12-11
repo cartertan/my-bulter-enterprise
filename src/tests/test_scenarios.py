@@ -309,3 +309,35 @@ assert.equal(rendered,4);
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_template_download_matches_supported_mission_paths() -> None:
+    """Do not offer a template download for section or structured draft-only work."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'attachments.js').read_text()
+    function = source[source.index('function renderMissionAttachments('):]
+    script = function + """
+const assert = require('node:assert/strict');
+const document = {createElement: () => ({append(){}})};
+const el = () => ({});
+const button = (label, cls, action) => ({label,action});
+const template = {id:'template',filename:'synthetic.pptx',kind:'document',text:'Synthetic'};
+function buttons(changes) {
+  const panel={items:[],append(item){this.items.push(item)}};
+  renderMissionAttachments({attachments:[template],template_id:'template',status:'completed',...changes},panel);
+  return panel.items.filter(item=>item.label);
+}
+assert.equal(buttons({}).length,1);
+assert.equal(buttons({sections:['section']}).length,0);
+assert.equal(buttons({review_criteria:['criterion']}).length,0);
+assert.equal(buttons({review_criteria:['criterion'],artifact_id:'reviewed'}).length,1);
+assert.equal(buttons({status:'completed_with_issues',artifact_id:'draft'}).length,0);
+assert.equal(buttons({status:'running'}).length,0);
+assert.equal(buttons({attempt_kind:'section_artifact_review',artifact_id:'reviewed'}).length,0);
+assert.equal(buttons({template_id:'missing'}).length,0);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)

@@ -67,7 +67,11 @@ function renderMissionAttachments(mission, panel) {
   }
   if (mission.artifact_sha256) panel.append(el('p', 'help', `Artifact SHA-256: ${mission.artifact_sha256}. Package and text checked; rendered layout review pending.`));
   const template = (mission.attachments || []).find(a => a.id === mission.template_id);
-  if (template && mission.status === 'completed') {
+  // Section/structured drafts need a retained reviewed artifact before this export exists.
+  const templateExportAllowed = mission.artifact_id
+    || (!mission.sections?.length && !mission.review_criteria?.length);
+  if (template && mission.status === 'completed' && templateExportAllowed
+      && mission.attempt_kind !== 'section_artifact_review') {
     const format = template.filename.split('.').pop().toLowerCase();
     panel.append(button(`Download using ${template.filename}`, 'secondary', async () => {
       try {

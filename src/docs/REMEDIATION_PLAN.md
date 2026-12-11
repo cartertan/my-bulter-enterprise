@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: template download availability — 12 December 2026
+
+- Found a concrete UI/API mismatch: completed section or structured draft-only missions with a selected template displayed Download using that template, although the export endpoint rejects them until a reviewed artifact exists. The attachment panel now omits that unavailable action. Ordinary template output and completed retained Office artifacts keep their existing download path; section artifact review uses its dedicated exact-file download control.
+- Added an executable JavaScript regression covering ordinary template output, section/structured draft rejection, retained reviewed artifacts, unfinished/unresolved missions, dedicated section-review scope and missing templates. Existing backend validation is unchanged. Reviewed the source diff and confirmed the running local app serves the guard; rendered browser interaction for these combinations was not repeated.
+- Release gate: 899 tests, three JavaScript syntax checks and 80 allowlisted source files pass; existing Starlette/httpx warning remains. No model calls, runtime changes or private publication. This prevents an offered download that cannot succeed; it does not resolve presentation semantics or broaden acceptance. All unresolved criteria stay open; no merge or release.
+
 ### Daily-use handover — 12 December 2026
 
 The local version can be used now for the bounded workflows below, with human review of outputs. These are the independently exercised paths; they are not a claim that every feature or open issue has passed acceptance. The console health endpoint responded successfully on 12 December. Open http://127.0.0.1:8765 on this Mac; if stopped, run `zsh scripts/run.sh` from the project folder. Startup is manual, not a persistent login service.
