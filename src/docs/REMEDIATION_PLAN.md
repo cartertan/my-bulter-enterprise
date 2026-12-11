@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily usability: distinguish template output from response exports — 12 December 2026
+
+- Completed single-agent template workflows offered generic Download Word/PowerPoint alongside Download using the source. The generic exporter wraps the final response in a new report: for exact edits that response is replacement JSON, and for placeholders it does not preserve the source layout. Those generic controls are now omitted for explicit edit/design-reuse/placeholder missions with a selected template. The source-preserving download remains available. Reference-mode and ordinary drafting downloads are unchanged; backend API behavior remains unchanged.
+- Added executable JavaScript coverage for ordinary/reference output, all three template modes, incomplete/unresolved statuses and structured/section restrictions. Release gate passed 900 tests, three JavaScript syntax checks and 80 allowlisted source files, including existing real Office edit/export API cases; existing Starlette/httpx warning remains. Reviewed the diff and confirmed the running local console serves the predicate. Browser rendering of this specific control combination remains unverified.
+- No model calls or runtime edits. This removes a misleading route to a report of edit instructions, not the underlying JSON inspection capability. No acceptance criteria closed, private publication, merge or release.
+
 ### Daily usability: template download availability — 12 December 2026
 
 - Found a concrete UI/API mismatch: completed section or structured draft-only missions with a selected template displayed Download using that template, although the export endpoint rejects them until a reviewed artifact exists. The attachment panel now omits that unavailable action. Ordinary template output and completed retained Office artifacts keep their existing download path; section artifact review uses its dedicated exact-file download control.

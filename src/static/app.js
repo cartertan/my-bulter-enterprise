@@ -248,6 +248,11 @@ function renderMissions() {
 function missionStatusLabel(status) {
   return status === 'completed_with_issues' ? 'Review finished · unresolved issues' : status === 'partial' ? 'Incomplete draft' : status;
 }
+function standardOfficeDownloadAllowed(mission) {
+  // Template-edit output is an edit plan; users need the source-preserving download.
+  return mission.status === 'completed' && !mission.sections?.length && !mission.review_criteria?.length
+    && !(mission.template_id && ['edit', 'reuse_design', 'placeholders'].includes(mission.attachment_mode));
+}
 function renderDetail() {
   const target = $('#mission-detail');
   const mission = state.missions.find(m => m.id === selectedMission);
@@ -385,7 +390,7 @@ function renderDetail() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(mission, null, 2)], {type: 'application/json'}));
     const a = document.createElement('a'); a.href = url; a.download = `bulter-mission-${mission.id}.json`; a.click(); URL.revokeObjectURL(url);
   }));
-  if (mission.status === 'completed' && !mission.sections?.length && !mission.review_criteria?.length) for (const [format, label] of [['docx', 'Download Word'], ['pptx', 'Download PowerPoint']]) {
+  if (standardOfficeDownloadAllowed(mission)) for (const [format, label] of [['docx', 'Download Word'], ['pptx', 'Download PowerPoint']]) {
     head.append(button(label, 'secondary', async () => {
       try {
         const response = await fetch(`/api/missions/${mission.id}/export/${format}`, {headers: {'X-Bulter-Token': token}});

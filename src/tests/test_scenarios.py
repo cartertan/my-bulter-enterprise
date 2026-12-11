@@ -341,3 +341,29 @@ assert.equal(buttons({template_id:'missing'}).length,0);
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_standard_office_download_excludes_template_edit_plans() -> None:
+    """Template workflows use their preserving export, not a document of edit JSON."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function standardOfficeDownloadAllowed('):source.index('function renderDetail(')]
+    script = function + """
+const assert = require('node:assert/strict');
+const done = {status:'completed'};
+assert.equal(standardOfficeDownloadAllowed(done),true);
+assert.equal(standardOfficeDownloadAllowed({...done,template_id:'source',attachment_mode:'reference'}),true);
+for (const attachment_mode of ['edit','reuse_design','placeholders']) {
+  assert.equal(standardOfficeDownloadAllowed({...done,template_id:'source',attachment_mode}),false);
+}
+for (const status of ['running','partial','completed_with_issues','failed']) {
+  assert.equal(standardOfficeDownloadAllowed({status}),false);
+}
+assert.equal(standardOfficeDownloadAllowed({...done,sections:['one']}),false);
+assert.equal(standardOfficeDownloadAllowed({...done,review_criteria:['one']}),false);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
