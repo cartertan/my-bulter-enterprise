@@ -1,5 +1,20 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily-use handover — 12 December 2026
+
+The local version can be used now for the bounded workflows below, with human review of outputs. These are the independently exercised paths; they are not a claim that every feature or open issue has passed acceptance. The console health endpoint responded successfully on 12 December. Open http://127.0.0.1:8765 on this Mac; if stopped, run `zsh scripts/run.sh` from the project folder. Startup is manual, not a persistent login service.
+
+| Work to do now | App route | Evidence and practical boundary |
+| --- | --- | --- |
+| Draft a short email or planning note | Bulters → Start a mission → brief → Start mission; open the saved result and Download Word | Actual local drafting and browser download exercised; nothing is sent by generating a draft. Verify facts before use. |
+| Apply an explicit writing preference | Choose permitted Required notes before starting; add a second Bulter for a handoff | Local two-agent synthetic preference and demo exclusion verified. This is not proof of universal retrieval or reviewer accuracy. |
+| Summarize a specific public source | Connectors → explicit public HTTPS retrieval → select evidence for a mission | One official plain-text source summarized and exported. Oversized pages can be rejected; automatic source discovery and comprehensive comparative research are not established. |
+| Make a precise Word or PowerPoint text edit | Files & photos → Edit existing document or slides → select source; supply exact replacement and review criteria for two agents | Synthetic DOCX/PPTX edits, exact reviewed-byte exports, retained citation links and single-page/slide rendering verified. Complex templates, lengthy replacements and source-font fidelity remain unverified. |
+
+Model PASS, successful execution and user acceptance remain separate. Complex presentation branch logic and reviewer false positives remain known limitations; inspect claims, flows and layouts yourself before work use. Email/calendar/Telegram actions have explicit preview/confirmation controls, but live account actions were not validated by the daily-use checks above. Do not treat a drafted reminder as a scheduled reminder. Paid-provider use still requires mission consent.
+
+This handover consolidates the evidence below rather than adding another feature or requiring all model mistakes to be eliminated first. Fresh release checks passed 898 tests, three JavaScript syntax checks and the 80-file source gate; the existing Starlette/httpx warning remains. No redundant unit tests were added for this documentation-only slice. Background work remains limited to identified issues and feasible validation; no merge, release or acceptance closure is implied. No runtime data or customer materials are included.
+
 ### Daily usability: rendered reviewed Word edit — 6 December 2026
 
 - Re-exported the prior isolated synthetic Word-edit mission through the authenticated application endpoint. HTTP 200 bytes matched both the mission and reviewer artifact hash. Converted that exact DOCX to a local PDF with a fresh LibreOffice profile, then rasterized and inspected its single page. No document was rebuilt outside the app and no new inference was requested.
