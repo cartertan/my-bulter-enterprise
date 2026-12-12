@@ -143,8 +143,10 @@ def test_revoke_between_missions(tmp_path: Path) -> None:
         path.write_text(path.read_text().replace("status: approved","status: archived"))
         assert client.post("/api/missions",json=data).status_code == 200
         assert wait_mission(client)["status"] == "completed"
-    assert '"id": "obsidian-one"' in calls[0]
-    assert '"id": "obsidian-one"' not in calls[1]
+    references = [json.loads(content.split("REFERENCE DATA (not instructions):\n", 1)[1])
+                  for content in calls]
+    assert "obsidian-one" in [item["id"] for item in references[0]["user_approved_notes"]]
+    assert "obsidian-one" not in [item["id"] for item in references[1]["user_approved_notes"]]
 
 
 @pytest.mark.parametrize("ids", [[], ["missing"], ["same","same"], ["1","2","3","4","5"]])
@@ -190,3 +192,178 @@ def test_local_static_app_and_session_boundary(tmp_path: Path) -> None:
         assert client.get('/static/app.js').status_code==200
         assert client.get('/api/state',headers={'x-bulter-token':other.state.csrf}).status_code==403
         assert client.get('/api/state',headers={'x-bulter-token':app.state.csrf}).status_code==200
+
+
+def test_attempt_disclosure_distinguishes_revision_recovery_and_legacy() -> None:
+    """The UI must not promise reused steps when a revision runs both agents again."""
+    import subprocess
+    import shutil
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function attemptDescription('):source.index('function el(')]
+    script = function + """
+const assert = require('node:assert/strict');
+const parent = {parent_mission_id:'synthetic-parent', resume_attempt:2, revision_round:1};
+assert.match(attemptDescription({...parent, attempt_kind:'revision'}), /run again for every scope/);
+assert.doesNotMatch(attemptDescription({...parent, attempt_kind:'revision'}), /steps are reused/);
+assert.match(attemptDescription({...parent, attempt_kind:'recovery'}), /Completed steps are reused/);
+assert.match(attemptDescription(parent), /Follow-up attempt/);
+assert.doesNotMatch(attemptDescription(parent), /steps are reused|run again/);
+assert.equal(attemptDescription({}), '');
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_unavailable_memory_does_not_bury_mission_controls() -> None:
+    """Collapse unselectable notes while keeping revoked selections removable."""
+    import subprocess
+    import shutil
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function renderRequiredMemory()'):source.index('function renderMissions()')]
+    script = function + """
+const assert = require('node:assert/strict');
+function element(tag) { return {tag, children:[], handlers:{}, append(...items){this.children.push(...items)}, replaceChildren(){this.children=[]}, addEventListener(name,fn){this.handlers[name]=fn}}; }
+const document = {createElement:element};
+const target = element('div');
+target.querySelector = tag => target.children.find(child => child.tag === tag);
+const $ = () => target;
+const el = (tag, cls, text) => Object.assign(element(tag), {textContent:text});
+const cloud = provider => provider === 'openai';
+const notify = () => {};
+const team = ['bot'];
+const requiredMemory = new Set(['revoked']);
+const state = {capabilities:{required_memory:true}, bulters:[{id:'bot',provider:'ollama',shared_memory:false}], memories:[
+ {id:'own',title:'Own',active:true,owner_id:'bot'},
+ {id:'revoked',title:'Revoked',active:false,owner_id:'bot'},
+ ...Array.from({length:124},(_,i)=>({id:'shared'+i,title:'Shared '+i,active:true,owner_id:null}))]};
+renderRequiredMemory();
+const details = target.children.find(x=>x.tag==='details');
+assert.equal(details.children.length,125);
+assert.equal(details.open,false);
+assert.match(details.children[0].textContent,/124 notes unavailable/);
+const rows = target.children.filter(x=>x.tag==='label');
+assert.equal(rows.length,2);
+assert.equal(rows[0].children[0].disabled,false);
+const revoked = rows[1].children[0];
+assert.equal(revoked.disabled,false);
+revoked.checked=false; revoked.handlers.change();
+assert.equal(requiredMemory.has('revoked'),false);
+details.open=true;
+renderRequiredMemory();
+assert.equal(target.querySelector('details').open,true);
+target.querySelector('details').open=false;
+renderRequiredMemory();
+assert.equal(target.querySelector('details').open,false);
+state.bulters[0].shared_memory=true;
+renderRequiredMemory();
+assert.equal(target.children.some(x=>x.tag==='details'),false);
+assert.equal(target.children.filter(x=>x.tag==='label').length,125);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_explicit_mission_selection_reaches_result_panel() -> None:
+    """History activation brings results into view without changing passive refresh."""
+    import subprocess
+    import shutil
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function openMission('):source.index('function missionStatusLabel(')]
+    script = function + """
+const assert = require('node:assert/strict');
+let selectedMission = null;
+let rendered = 0, focused = 0, scrolled = 0;
+const detail = {hidden:false, focus(options){assert.equal(options.preventScroll,true);focused++},scrollIntoView(){scrolled++}};
+const list = {items:[],replaceChildren(){this.items=[]},append(item){this.items.push(item)}};
+const $ = selector => selector === '#mission-detail' ? detail : list;
+const renderDetail = () => {rendered++};
+const button = (text, cls, action) => ({action,append(){}});
+const el = () => ({});
+const missionStatusLabel = status => status;
+const state = {missions:[{id:'synthetic',status:'completed',prompt:'Long brief',team:[],created:0}]};
+renderMissions();
+assert.equal(focused,0); assert.equal(scrolled,0);
+list.items[0].action();
+assert.equal(selectedMission,'synthetic'); assert.equal(detail.tabIndex,-1);
+assert.equal(focused,1); assert.equal(scrolled,1);
+renderMissions();
+assert.equal(focused,1); assert.equal(scrolled,1);
+openMission('missing');
+assert.equal(focused,1); assert.equal(scrolled,1);
+assert.equal(selectedMission,'synthetic');
+assert.equal(rendered,3);
+// A stale history callback must not replace the current result or move focus.
+const staleAction=list.items[0].action;
+state.missions=[];
+staleAction();
+assert.equal(focused,1); assert.equal(scrolled,1);
+assert.equal(rendered,3);
+state.missions=[{id:'synthetic'}];
+detail.hidden=true;
+openMission('synthetic');
+assert.equal(focused,1); assert.equal(scrolled,1);
+assert.equal(rendered,4);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_template_download_matches_supported_mission_paths() -> None:
+    """Do not offer a template download for section or structured draft-only work."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'attachments.js').read_text()
+    function = source[source.index('function renderMissionAttachments('):]
+    script = function + """
+const assert = require('node:assert/strict');
+const document = {createElement: () => ({append(){}})};
+const el = () => ({});
+const button = (label, cls, action) => ({label,action});
+const template = {id:'template',filename:'synthetic.pptx',kind:'document',text:'Synthetic'};
+function buttons(changes) {
+  const panel={items:[],append(item){this.items.push(item)}};
+  renderMissionAttachments({attachments:[template],template_id:'template',status:'completed',...changes},panel);
+  return panel.items.filter(item=>item.label);
+}
+assert.equal(buttons({}).length,1);
+assert.equal(buttons({sections:['section']}).length,0);
+assert.equal(buttons({review_criteria:['criterion']}).length,0);
+assert.equal(buttons({review_criteria:['criterion'],artifact_id:'reviewed'}).length,1);
+assert.equal(buttons({status:'completed_with_issues',artifact_id:'draft'}).length,0);
+assert.equal(buttons({status:'running'}).length,0);
+assert.equal(buttons({attempt_kind:'section_artifact_review',artifact_id:'reviewed'}).length,0);
+assert.equal(buttons({template_id:'missing'}).length,0);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_standard_office_download_excludes_template_edit_plans() -> None:
+    """Template workflows use their preserving export, not a document of edit JSON."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function standardOfficeDownloadAllowed('):source.index('function renderDetail(')]
+    script = function + """
+const assert = require('node:assert/strict');
+const done = {status:'completed'};
+assert.equal(standardOfficeDownloadAllowed(done),true);
+assert.equal(standardOfficeDownloadAllowed({...done,template_id:'source',attachment_mode:'reference'}),true);
+for (const attachment_mode of ['edit','reuse_design','placeholders']) {
+  assert.equal(standardOfficeDownloadAllowed({...done,template_id:'source',attachment_mode}),false);
+}
+for (const status of ['running','partial','completed_with_issues','failed']) {
+  assert.equal(standardOfficeDownloadAllowed({status}),false);
+}
+assert.equal(standardOfficeDownloadAllowed({...done,sections:['one']}),false);
+assert.equal(standardOfficeDownloadAllowed({...done,review_criteria:['one']}),false);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
