@@ -2324,7 +2324,11 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                         step['revision_change_check'] = revision_change_check(
                             feedback['draft'], step['output'], step['status'] == 'completed')
                     handoff_output = step["output"]
-                    if bot_index == 0 and (mission.get("compose_presentation") or (len(bots) == 2 and mission.get("attachment_mode") in {"reuse_design", "edit"})):
+                    # Opt-in partial review covers retained text only, even if it parses as a complete outline.
+                    if bot_index == 0 and step["status"] == "completed" and (
+                        mission.get("compose_presentation")
+                        or (len(bots) == 2 and mission.get("attachment_mode") in {"reuse_design", "edit"})
+                    ):
                         try:
                             if mission.get("compose_presentation"):
                                 outline = parse_presentation_outline(step["output"])

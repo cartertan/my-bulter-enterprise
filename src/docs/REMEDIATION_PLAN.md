@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Incomplete PowerPoint outlines — 16 December 2026
+
+- Composition now waits for a completed author step. With explicit partial review enabled, the reviewer receives the retained text even if the outline cannot be parsed. A parseable but incomplete outline also produces no file.
+- Both opt-in cases failed before the fix. The regressions now verify retained output, rejection of an unsupported reviewer pass, blocked export and no reviewer call without opt-in.
+- An isolated ten-slide mission capped local Qwen 3.8 27B at 512 output tokens. It retained 2,671 characters with `output_limit`. Granite 4.1 30B completed review and requested revision. The mission finished with issues, acceptance remained unassessed, no artifact existed and PPTX export returned HTTP 400. This verifies handoff only. All 915 tests, three JavaScript checks and the 80-file preflight passed.
+
 ### Review space for long briefs — 16 December 2026
 
 - Mission and revision planning no longer reserve 2,048 characters for automatic notes when the downstream Bulter cannot use any. Unknown eligibility retains the reserve. The 24,000-character guard and required-note checks remain in force.

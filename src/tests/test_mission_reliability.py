@@ -3834,3 +3834,48 @@ def test_targeted_repair_enforces_resulting_layout_without_provider_grammar(flow
         with pytest.raises(ValueError, match='No edit was applied'):
             apply_native_repair(raw, output)
     assert json.loads(raw) == outline
+
+
+@pytest.mark.parametrize("opt_in,truncated", [(True, True), (True, False), (False, True)])
+def test_partial_composition_reviews_text_without_creating_artifact(
+    tmp_path: Path, opt_in: bool, truncated: bool
+) -> None:
+    """Even parseable output is incomplete when the author signals exhaustion."""
+    from src.app import draft_hash
+
+    app = create_app(tmp_path / "partial-composition.sqlite3")
+    outline = timed_outline(60, 0)
+    outline["slides"][0]["flow_steps"] = ["Request", "Approve"]
+    draft = json.dumps(outline)
+    if truncated:
+        draft = draft[:-12]
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        """Simulate an exhausted author and an overconfident reviewer."""
+        calls.append(system)
+        if len(calls) == 1:
+            yield draft
+            raise OutputLimitError("Synthetic limit")
+        assert "explicitly incomplete" in system
+        assert kwargs["options"]["response_schema"]["properties"]["draft_hash"]["const"] == draft_hash(draft)
+        yield json.dumps({"draft_hash": draft_hash(draft), "criteria": [
+            {"criterion_id": "criterion-1", "result": "pass", "reason": "Present",
+             "evidence_quotes": ["Explicit consent"]}]})
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name) for name in ("Author", "Reviewer")]
+        client.post("/api/missions", json={"prompt": "Explain consent", "bulter_ids": [b["id"] for b in bots],
+            "duration_budget_seconds": 120, "review_criteria": ["Include consent"],
+            "compose_presentation": True, "review_partial_output": opt_in}).raise_for_status()
+        result = wait_mission(client)
+        assert result["steps"][0]["status"] == "partial"
+        assert result["steps"][0]["output"] == draft
+        assert result["status"] == ("completed_with_issues" if opt_in else "failed")
+        assert len(calls) == (2 if opt_in else 1)
+        if opt_in:
+            assert result["steps"][1]["review"]["error_code"] == "review_incomplete_draft"
+        assert result["acceptance_status"] == "not_assessed"
+        assert not result.get("artifact_id") and not app.state.store.all("artifact")
+        assert client.get(f"/api/missions/{result['id']}/export/pptx").status_code == 400
