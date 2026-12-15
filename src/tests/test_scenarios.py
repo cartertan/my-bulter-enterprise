@@ -433,3 +433,47 @@ assert.doesNotMatch(render(3,true), /Run two local|All three/);
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_section_review_recovery_routes_to_actionable_missions() -> None:
+    """Only valid findings offer a new revision, and navigation never starts a model."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    script = source[source.index('function renderSectionRecovery('):source.index('function standardOfficeDownloadAllowed(')]
+    script += """
+const assert = require('node:assert/strict');
+const parent = {id:'original'}, state = {missions:[parent]};
+const step = review_state => ({status:'completed',review_state});
+const review = {id:'review',section_source_mission_id:'original',status:'completed_with_issues',
+                steps:[step('criteria_pass'),step('needs_revision')]};
+const button = (label,cls,click) => ({label,click});
+const el = (tag,cls,label) => ({label});
+const openMission = id => id;
+function controls(mission=review) {
+  const actions = {};
+  renderSectionRecovery(mission,{append: item => actions[item.label]=item.click});
+  return actions;
+}
+const revise = 'Revise sections from artifact findings';
+assert.equal(typeof controls()[revise], 'function');
+assert.equal(controls()['Open original section mission'](),'original');
+for (const steps of [[],[step('invalid'),step('needs_revision')], [step('criteria_pass'),step('criteria_pass')],
+                     [step('needs_revision'),{...step('criteria_pass'),status:'partial'}]]) {
+  assert.equal(controls({...review,steps})[revise],undefined);
+}
+assert.equal(controls({...review,status:'failed'})[revise],undefined);
+for (const limits of [{revision_round:2},{resume_attempt:3}]) {
+  state.missions=[{...parent,...limits}];
+  assert.equal(controls()[revise],undefined);
+}
+state.missions=[parent,{id:'child',parent_mission_id:'original'}];
+assert.equal(controls()[revise],undefined);
+assert.equal(controls()['Open existing recovery attempt'](),'child');
+state.missions=[];
+assert.match(Object.keys(controls()).join(' '),/unavailable/);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)

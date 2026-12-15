@@ -248,6 +248,33 @@ function renderMissions() {
 function missionStatusLabel(status) {
   return status === 'completed_with_issues' ? 'Review finished · unresolved issues' : status === 'partial' ? 'Incomplete draft' : status;
 }
+function renderSectionRecovery(mission, head) {
+  const source = state.missions.find(m => m.id === mission.section_source_mission_id);
+  if (!source) {
+    head.append(el('p', 'help', 'The original section mission is unavailable. Start a new section mission.'));
+    return;
+  }
+  head.append(button('Open original section mission', 'secondary', () => openMission(source.id)));
+  if (mission.status !== 'completed_with_issues') return;
+  // Recovery creates a child of the source, not of the artifact review.
+  const child = state.missions.find(m => m.parent_mission_id === source.id);
+  if (child) {
+    head.append(button('Open existing recovery attempt', 'secondary', () => openMission(child.id)));
+  } else if (source.revision_round >= 2 || source.resume_attempt >= 3) {
+    head.append(el('p', 'help', 'The section recovery limit has been reached. Start a new section mission.'));
+  } else if (mission.steps.length !== 2 || !mission.steps.every(step =>
+      step.status === 'completed' && ['criteria_pass', 'needs_revision'].includes(step.review_state))
+      || !mission.steps.some(step => step.review_state === 'needs_revision')) {
+    head.append(el('p', 'help', 'Revision requires two valid assessments and at least one revision finding. Open the original section mission to check remaining review attempts.'));
+  } else {
+    head.append(button('Revise sections from artifact findings', 'secondary', async () => {
+      try {
+        const revision = await api(`missions/${mission.id}/revise-sections`, 'POST', {});
+        selectedMission = revision.id; await refresh();
+      } catch (error) { notify(error.message); }
+    }));
+  }
+}
 function standardOfficeDownloadAllowed(mission) {
   // Template-edit output is an edit plan; users need the source-preserving download.
   return mission.status === 'completed' && !mission.sections?.length && !mission.review_criteria?.length
@@ -282,14 +309,7 @@ function renderDetail() {
       } catch (error) { notify(error.message); }
     }));
   }
-  if (mission.attempt_kind === 'section_artifact_review' && mission.status === 'completed_with_issues') {
-    head.append(button('Revise sections from artifact findings', 'secondary', async () => {
-      try {
-        const child = await api(`missions/${mission.id}/revise-sections`, 'POST', {});
-        selectedMission = child.id; await refresh();
-      } catch (error) { notify(error.message); }
-    }));
-  }
+  if (mission.attempt_kind === 'section_artifact_review') renderSectionRecovery(mission, head);
   if (state.capabilities?.draft_revision && mission.attempt_kind !== 'section_artifact_review'
       && (mission.status === 'completed_with_issues' || (mission.status === 'completed'
           && mission.sections?.length && state.capabilities?.completed_section_recheck))

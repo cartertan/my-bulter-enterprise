@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Recovery from section artifact reviews — 15 December 2026
+
+- The workspace links back to the source mission and opens an existing recovery attempt instead of offering a duplicate revision. Invalid or incomplete assessments, missing findings and exhausted limits now show guidance. The server still verifies raw evidence and permissions before revision.
+- An isolated application run with simulated providers exercised section creation, artifact review and revision. Node executed the served controls against dashboard responses before and after revision. The action changed from revision to opening the existing attempt, and the API refused a duplicate. Browser rendering, live model accuracy and user acceptance remain unverified in this check.
+- Release checks passed with 904 tests, three JavaScript syntax checks and 80 source files.
+
 ### Section review attempt limit — 15 December 2026
 
 - The workspace now explains the three-attempt limit instead of offering a fourth local artifact review that the API rejects. Inspection and evidence downloads remain available.
