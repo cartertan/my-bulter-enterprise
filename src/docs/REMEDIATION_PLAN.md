@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Review space for long briefs — 16 December 2026
+
+- Mission and revision planning no longer reserve 2,048 characters for automatic notes when the downstream Bulter cannot use any. Unknown eligibility retains the reserve. The 24,000-character guard and required-note checks remain in force.
+- A four-agent regression reproduced a rejected brief before the fix. A separate isolated upload with 11,992 characters and a 5,007-character brief completed four simulated calls with the full source present each time. The largest context measured 22,663 characters. Acceptance remained `not_assessed`.
+- All 912 tests, three JavaScript syntax checks and the 80-file preflight passed. The oversized case still failed before inference. These measurements do not establish provider token capacity or live model quality.
+
 ### Automatic note relevance — 16 December 2026
 
 - Generated output limits and review instructions could select unrelated notes. Ranking now uses the brief, current section and user criteria. Whole-artifact review considers all section scopes. The full model prompt still counts toward context limits.

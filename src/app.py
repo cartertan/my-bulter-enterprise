@@ -1412,13 +1412,20 @@ def reviewer_revision_context(feedback: dict) -> dict:
             'blocking_checks': assessment.get('blocking_checks', [])}
 
 
+def automatic_memory(memories: list[dict], bot: dict, cloud: bool) -> list[dict]:
+    """Apply the same permission and demo filters during planning and retrieval."""
+    return [note for note in eligible_memory(memories, bot, cloud)
+            if all(str(note.get(field, "")).strip().casefold() != "demo" for field in ("category", "source"))]
+
+
 def plan_handoff_budgets(bots: list[dict], prompt: str, references: list[dict],
                          required_notes: list[dict] | None = None, reviewer_prompt: str | None = None,
-                         reviewer_references: list[dict] | None = None) -> list[int]:
+                         reviewer_references: list[dict] | None = None,
+                         *, automatic_note_users: set[str] | None = None) -> list[int]:
     """Reserve serialized draft space for every later reviewer before inference.
 
     This is a character guard, not a provider token estimate. Reserve 2,048
-    characters for automatic note selection. Explicit required notes are already
+    characters when automatic notes are possible or eligibility is unknown. Required notes are already
     counted in full and exclude optional notes; never remove evidence to fit drafts.
     """
     budgets = [16000] * len(bots)
@@ -1433,7 +1440,8 @@ def plan_handoff_budgets(bots: list[dict], prompt: str, references: list[dict],
         if not index:
             continue
         # Required-only selection cannot add notes later, so do not charge it twice.
-        note_reserve = 0 if required_notes else 2048
+        may_use_notes = automatic_note_users is None or bot["id"] in automatic_note_users
+        note_reserve = 2048 if may_use_notes and not required_notes else 0
         available = 24000 - len(system) - len(messages[0]["content"]) - note_reserve
         allocation = available // index
         if allocation < 1024:
@@ -1466,17 +1474,15 @@ def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
     This is lexical retrieval, not semantic search. Never truncate the user's
     task or prior outputs; the mission records the selected IDs for inspection.
     """
-    eligible = eligible_memory(memories, bot, cloud)
     if required_ids:
-        by_id = {note["id"]: note for note in eligible}
+        by_id = {note["id"]: note for note in eligible_memory(memories, bot, cloud)}
         if any(identifier not in by_id for identifier in required_ids):
             raise ProviderError("A required note is missing or not permitted for every selected Bulter. Review note sharing and cloud permissions.")
         selected = [by_id[identifier] for identifier in dict.fromkeys(required_ids)]
         build_context(bot, selected, prompt, handoffs)
         return selected
     # Explicitly marked demo data must never silently become user requirements.
-    eligible = [note for note in eligible
-                if all(str(note.get(field, "")).strip().casefold() != "demo" for field in ("category", "source"))]
+    eligible = automatic_memory(memories, bot, cloud)
     build_context(bot, [], prompt, handoffs)  # Fail explicitly if the task alone cannot fit.
     stop = set("the and for with from about what how does this that are you your please carter".split())
     # Rank against user-authored text, but measure fit against the complete model prompt.
@@ -2521,6 +2527,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 raise HTTPException(400, str(exc)) from exc
         try:
             required_notes = [m for m in memories if m["id"] in data.required_memory_ids]
+            note_users = {bot["id"] for bot in bots if automatic_memory(memories, bot, cloud)}
             section_budgets = []
             for section_index, scope in enumerate(data.sections or [""]):
                 planned_prompt = timing_prompt(section_prompt(data.prompt, scope), data.duration_budget_seconds, True, data.compose_presentation, data.expected_slide_count, data.exact_duration_seconds, len(data.sections), data.section_slide_counts[section_index] if data.section_slide_counts else None, data.slide_duration_seconds, data.require_picture, data.section_visuals[section_index] if data.section_visuals else "auto")
@@ -2535,7 +2542,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     planned_prompt += "x" * 1024
                     if data.sections:
                         planned_prompt += "x" * 1024  # Reserve deterministic layout findings for reviewers.
-                section_budgets.append(plan_handoff_budgets(bots, planned_prompt, initial, required_notes))
+                section_budgets.append(plan_handoff_budgets(
+                    bots, planned_prompt, initial, required_notes, automatic_note_users=note_users))
             handoff_budgets = section_budgets[0]
         except ProviderError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -2652,6 +2660,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             # Preflight every section. Only paired diagnostic excerpts cross scopes, not full drafts.
             combined_consistency = validate_section_consistency(parent) if parent.get('sections') else {}
             feedbacks, section_budgets = [], []
+            note_users = {bot["id"] for bot in bots if automatic_memory(memories, bot, cloud)}
             for section_index, scope in enumerate(parent.get("sections") or [""]):
                 author, reviewer = parent["steps"][section_index * 2:section_index * 2 + 2]
                 if parent.get("sections") and any(step.get("section_id") != f"section-{section_index + 1}" for step in (author, reviewer)):
@@ -2713,7 +2722,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 try:
                     reviewer_references = references[:-1] + [reviewer_revision_context(feedback)]
                     section_budgets.append(plan_handoff_budgets(
-                        bots, prompt, references, required_notes, reviewer_prompt, reviewer_references))
+                        bots, prompt, references, required_notes, reviewer_prompt, reviewer_references,
+                        automatic_note_users=note_users))
                 except ProviderError as exc:
                     raise HTTPException(400, "The complete revision feedback does not fit. Start a smaller-scoped mission; no content was omitted.") from exc
                 feedbacks.append(feedback)

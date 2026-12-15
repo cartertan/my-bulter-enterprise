@@ -115,6 +115,17 @@ def note(identifier: str, text: str, **extra) -> dict:
             "owner_id": None, "cloud_allowed": False, **extra}
 
 
+def test_optional_note_reserve_depends_on_reviewer_eligibility() -> None:
+    """Only the downstream agent's eligibility changes the author's allowance."""
+    bots = [BOT, {**BOT, "id": "reviewer"}]
+    prompt = "x" * 12000
+    conservative = plan_handoff_budgets(bots, prompt, [])
+    assert plan_handoff_budgets(bots, prompt, [], automatic_note_users={"reviewer"}) == conservative
+    for users in (set(), {"a"}):
+        budgets = plan_handoff_budgets(bots, prompt, [], automatic_note_users=users)
+        assert budgets == [conservative[0] + 2048, 16000]
+
+
 def test_relevance_and_budget() -> None:
     """Large collections fit without losing the task or truncating notes."""
     memories = [note(str(i), "certificate " * 240) for i in range(90)]

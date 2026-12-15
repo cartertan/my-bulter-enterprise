@@ -216,6 +216,34 @@ def test_large_reference_reaches_every_reviewer(tmp_path: Path, count: int) -> N
         assert result["acceptance_status"] == "not_assessed"
 
 
+def test_long_brief_without_eligible_notes_reaches_all_reviewers(tmp_path: Path) -> None:
+    """Do not reserve optional memory for agents with no permitted automatic notes."""
+    app = create_app(tmp_path / "budget.sqlite3")
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        """Check both ends of the evidence and force realistic handoff usage."""
+        content = messages[0]["content"]
+        calls.append(len(system) + len(content))
+        assert "SOURCE_START" in content and "SOURCE_END" in content
+        assert "BRIEF_END" in content and "PRIVATE_MARKER" not in content
+        yield "x" * 1024
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, str(index)) for index in range(4)]
+        client.post("/api/memories", json={"title": "Review", "content": "PRIVATE_MARKER",
+                                           "category": "preference"}).raise_for_status()
+        app.state.store.put("connector_evidence", {"id": "source", "text": "SOURCE_START" + "x" * 11970 + "SOURCE_END"})
+        response = client.post("/api/missions", json={"prompt": "Review " + "y" * 5000 + "BRIEF_END",
+            "bulter_ids": [bot["id"] for bot in bots], "evidence_ids": ["source"]})
+        assert response.status_code == 200, response.text
+        result = wait_mission(client)
+        assert result["status"] == "completed" and result["acceptance_status"] == "not_assessed"
+        assert len(calls) == 4 and max(calls) <= 24000
+        assert all(not step["memory_ids"] for step in result["steps"])
+
+
 def test_review_space_rejected_before_inference(tmp_path: Path) -> None:
     """Insufficient review capacity cannot consume a provider call."""
     app = create_app(tmp_path / "test.sqlite3")
