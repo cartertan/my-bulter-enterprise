@@ -1107,6 +1107,10 @@ def revision_instruction(feedback: dict) -> str:
     """Keep planning/execution aligned and distinguish app blockers from model verdicts."""
     instruction = ("\nRevise the previous draft using the recorded findings. Produce a complete replacement draft; "
                    "do not merely describe changes. Previous model PASS does not override application blocking checks. ")
+    if feedback.get("draft_status") == "partial":
+        instruction += ("The previous author reached its output limit. Only a prefix was retained. "
+                        "Rebuild the full deliverable from the brief and evidence within the new allowance. "
+                        "Keep each part concise and include all requested parts from the beginning. ")
     if feedback.get('previous_revision_change', {}).get('state') == 'unchanged':
         instruction += ('The previous revision returned the same outline content. Reformatting JSON is not a '
                         'correction. Rewrite the flagged content and recheck the requested changes. ')
@@ -2677,6 +2681,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                             "assessment": revision_assessment(reviewer),
                             "timing_check": author.get("timing_check"), "source_check": author.get("source_check"),
                             "layout_check": author.get("layout_check")}
+                # The review may say only "unknown". Preserve the application's own exhaustion signal.
+                if author["status"] == "partial":
+                    feedback["draft_status"] = "partial"
                 if author.get('revision_change_check'):
                     feedback['previous_revision_change'] = author['revision_change_check']
                 if artifact_findings:

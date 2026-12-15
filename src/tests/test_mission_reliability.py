@@ -3879,3 +3879,45 @@ def test_partial_composition_reviews_text_without_creating_artifact(
         assert result["acceptance_status"] == "not_assessed"
         assert not result.get("artifact_id") and not app.state.store.all("artifact")
         assert client.get(f"/api/missions/{result['id']}/export/pptx").status_code == 400
+
+
+def test_partial_outline_revision_replaces_incomplete_draft(tmp_path: Path) -> None:
+    """Preserve exhaustion evidence for the revising author and review fresh bytes only."""
+    app = create_app(tmp_path / "replacement.sqlite3")
+    calls = []
+    outline = timed_outline(60, 0)
+    outline["slides"][0]["flow_steps"] = ["Request", "Approve"]
+
+    async def stream(provider, model, system, messages, **kwargs):
+        """Simulate a truncated outline, a diagnostic review and a complete replacement."""
+        calls.append(messages[0]["content"])
+        if len(calls) == 1:
+            yield '{"slides":[{"title":"TRUNCATED_MARKER'
+            raise OutputLimitError("Synthetic limit")
+        if len(calls) == 3:
+            yield json.dumps(outline)
+            return
+        passing = len(calls) == 4
+        digest = kwargs["options"]["response_schema"]["properties"]["draft_hash"]["const"]
+        yield json.dumps({"draft_hash": digest, "criteria": [{
+            "criterion_id": "criterion-1", "result": "pass" if passing else "unknown",
+            "reason": "Checked", "evidence_quotes": ["Explicit consent"] if passing else []}]})
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name) for name in ("Author", "Reviewer")]
+        client.post("/api/missions", json={"prompt": "Explain consent", "bulter_ids": [b["id"] for b in bots],
+            "duration_budget_seconds": 120, "review_criteria": ["Include consent"],
+            "compose_presentation": True, "review_partial_output": True}).raise_for_status()
+        parent = wait_mission(client)
+        assert parent["status"] == "completed_with_issues"
+        client.post(f"/api/missions/{parent['id']}/revise", json={}).raise_for_status()
+        child = wait_mission(client)
+        assert len(calls) == 4 and child["status"] == "completed"
+        assert "TRUNCATED_MARKER" in calls[2] and "previous author reached its output limit" in calls[2]
+        assert "TRUNCATED_MARKER" not in calls[3] and "previous author reached its output limit" not in calls[3]
+        assert child["steps"][1]["review"]["artifact_sha256"] == child["artifact_sha256"]
+        assert child["acceptance_status"] == "not_assessed"
+        assert client.get(f"/api/missions/{child['id']}/export/pptx").status_code == 200
+        assert client.get(f"/api/missions/{parent['id']}/export/pptx").status_code == 400
+        assert app.state.store.get("mission", parent["id"]) == parent

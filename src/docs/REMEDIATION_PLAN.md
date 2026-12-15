@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Revising an incomplete outline — 16 December 2026
+
+- Revision feedback now tells the author when the previous draft reached its output limit and asks for a complete replacement within the allowance. The fresh reviewer receives the replacement without the truncated draft or recovery instructions.
+- An isolated app regression with simulated providers reproduced the missing warning. After revision, the original stayed unchanged and blocked for export. The replacement PPTX passed ZIP integrity checks, matched the reviewed SHA-256 and contained the expected one-slide body without the partial marker.
+- All 916 tests, three JavaScript checks and the 80-file source preflight passed. Live revision quality and visual layout remain unverified. User acceptance stayed unassessed.
+
 ### Incomplete PowerPoint outlines — 16 December 2026
 
 - Composition now waits for a completed author step. With explicit partial review enabled, the reviewer receives the retained text even if the outline cannot be parsed. A parseable but incomplete outline also produces no file.
