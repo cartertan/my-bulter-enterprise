@@ -90,6 +90,8 @@ class MissionInput(StrictInput):
     """A bounded ordered handoff, authorized for one specific prompt."""
     prompt: str = Field(min_length=1, max_length=6000)
     bulter_ids: list[str] = Field(min_length=1, max_length=4)
+    # The composer supplies the ordered destinations shown when approvals were given.
+    expected_team: list[tuple[str, str, str]] | None = Field(default=None, min_length=1, max_length=4)
     cloud_consent: bool = False
     evidence_ids: list[str] = Field(default_factory=list, max_length=3)
     required_memory_ids: list[str] = Field(default_factory=list, max_length=20)
@@ -2428,6 +2430,11 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
         if tasks:
             raise HTTPException(409, "A mission is already running. Stop it or wait for completion.")
         bots = [store.get("bulter", identifier) for identifier in data.bulter_ids]
+        if data.expected_team is not None and (
+            any(not bot or bot.get("removed_at") for bot in bots)
+            or data.expected_team != [(bot["id"], bot["provider"], bot["model"]) for bot in bots]
+        ):
+            raise HTTPException(412, "The selected team changed. Check the current Bulters and renew approvals before starting.")
         if any(b is None or b.get("removed_at") for b in bots):
             raise HTTPException(404, "A selected Bulter no longer exists.")
         cloud = any(is_cloud(b["provider"]) for b in bots)

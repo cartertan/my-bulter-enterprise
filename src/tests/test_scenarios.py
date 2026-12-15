@@ -33,12 +33,41 @@ def test_edit_existing_bulter_model_and_preserve_history(tmp_path: Path) -> None
         result = client.put(f"/api/bulters/{bot['id']}", json={**fields, "model": "qwen3.8:27b"})
         assert result.status_code == 200
         assert client.get("/api/state").json()["bulters"][0]["model"] == "qwen3.8:27b"
-        client.post("/api/missions", json={"prompt": "Second run", "bulter_ids": [bot["id"]]})
+        second = {"prompt": "Second run", "bulter_ids": [bot["id"]],
+                  "expected_team": [[bot["id"], bot["provider"], bot["model"]]]}
+        assert client.post("/api/missions", json=second).status_code == 412
+        assert calls == ["test-model"]
+        second["expected_team"][0][2] = result.json()["model"]
+        assert client.post("/api/missions", json=second).status_code == 200
         assert wait_mission(client)["team"][0]["model"] == "qwen3.8:27b"
         assert calls == ["test-model", "qwen3.8:27b"]
         assert app.state.store.get("mission", old["id"])["team"][0]["model"] == "test-model"
     reopened = create_app(tmp_path / "db.sqlite3")
     assert reopened.state.store.get("bulter", bot["id"])["model"] == "qwen3.8:27b"
+
+
+@pytest.mark.parametrize("change", ["provider", "order", "removed"])
+def test_stale_mission_approvals_stop_before_generation(tmp_path: Path, change: str) -> None:
+    """A stale composer cannot pass approvals to a newly selected destination."""
+    app = create_app(tmp_path / "approval.sqlite3")
+    with TestClient(app) as client, patch("src.app.generate") as generate:
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name) for name in ("Author", "Reviewer")]
+        ids = [bot["id"] for bot in bots]
+        expected = [[bot["id"], bot["provider"], bot["model"]] for bot in bots]
+        if change == "provider":
+            fields = {k: v for k, v in bots[1].items() if k not in ("id", "created")}
+            client.put(f"/api/bulters/{ids[1]}", json={**fields, "provider": "openai"}).raise_for_status()
+        elif change == "removed":
+            client.delete(f"/api/bulters/{ids[1]}").raise_for_status()
+        else:
+            ids.reverse()
+        response = client.post("/api/missions", json={
+            "prompt": "Synthetic handoff", "bulter_ids": ids, "expected_team": expected,
+            "cloud_consent": True, "attachment_cloud_consent": True, "review_partial_output": True})
+        assert response.status_code == 412
+        assert client.get("/api/state").json()["missions"] == []
+        generate.assert_not_called()
 
 
 def test_remove_recreate_and_restore_private_identity(tmp_path: Path) -> None:

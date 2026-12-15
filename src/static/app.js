@@ -47,7 +47,7 @@ async function api(path, method = 'GET', body) {
   const result = await response.json();
   if (!response.ok) {
     const detail = typeof result.detail === 'string' ? result.detail : 'Please check the form fields and try again.';
-    throw new Error(detail);
+    throw Object.assign(new Error(detail), {status: response.status});
   }
   return result;
 }
@@ -670,10 +670,19 @@ $('#mission-form').addEventListener('submit', async (event) => {
     const visuals = $('#section-visuals').value.trim();
     if (visuals) sections.section_visuals = visuals.split(',').map(value => value.trim().toLowerCase());
     const requiredNotes = state.capabilities?.required_memory ? {required_memory_ids: [...requiredMemory]} : {};
-    const mission = await api('missions', 'POST', {...requiredNotes, ...sections, ...reviewCriteria, ...timing, ...exactConstraints, ...sourceCitations, ...composition, ...pictures, prompt: $('#mission-prompt').value, bulter_ids: team, cloud_consent: $('#cloud-consent').checked, ...partialReview, ...connectorMissionOptions(), ...attachmentMissionOptions()});
+    if (!approvalTeam) throw new Error('Wait for the team to load before starting.');
+    const mission = await api('missions', 'POST', {...requiredNotes, ...sections, ...reviewCriteria, ...timing, ...exactConstraints, ...sourceCitations, ...composition, ...pictures, prompt: $('#mission-prompt').value, bulter_ids: team, expected_team: JSON.parse(approvalTeam), cloud_consent: $('#cloud-consent').checked, ...partialReview, ...connectorMissionOptions(), ...attachmentMissionOptions()});
     clearConnectorSelection(); clearMissionAttachments(); requiredMemory.clear();
     selectedMission = mission.id; $('#cloud-consent').checked = false; $('#review-partial-output').checked = false; await refresh(); $('#mission-detail').scrollIntoView({behavior: 'smooth'});
-  } catch (error) { notify(error.message); renderTeam(); }
+  } catch (error) {
+    notify(error.message);
+    if (error.status === 412) {
+      approvalTeam = null;
+      renderTeam();
+      try { await refresh(); }
+      catch { notify('The team changed. Reload the page before starting another mission.'); }
+    } else renderTeam();
+  }
 });
 async function init() {
   try { await refresh(); await connections(); }
