@@ -264,7 +264,7 @@ const notify = () => {};
 const team = ['bot'];
 const requiredMemory = new Set(['revoked']);
 const state = {capabilities:{required_memory:true}, bulters:[{id:'bot',provider:'ollama',shared_memory:false}], memories:[
- {id:'own',title:'Own',active:true,owner_id:'bot'},
+ {id:'own',title:'Own',active:true,owner_id:'bot',category:'preference',source:'  DeMo  '},
  {id:'revoked',title:'Revoked',active:false,owner_id:'bot'},
  ...Array.from({length:124},(_,i)=>({id:'shared'+i,title:'Shared '+i,active:true,owner_id:null}))]};
 renderRequiredMemory();
@@ -275,6 +275,7 @@ assert.match(details.children[0].textContent,/124 notes unavailable/);
 const rows = target.children.filter(x=>x.tag==='label');
 assert.equal(rows.length,2);
 assert.equal(rows[0].children[0].disabled,false);
+assert.equal(rows[0].children[1].textContent,'Own · demo (explicit selection only)');
 const revoked = rows[1].children[0];
 assert.equal(revoked.disabled,false);
 revoked.checked=false; revoked.handlers.change();
@@ -573,3 +574,31 @@ check(false);
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_obsidian_demo_source_requires_explicit_selection(tmp_path: Path) -> None:
+    """Mixed-case demo markers must not enter automatic author or reviewer context."""
+    vault = tmp_path / "vault"
+    demo = note(vault, "example")
+    demo.write_text(demo.read_text().replace("source: test", 'source: "  DeMo  "')
+                    .replace("Be concise.", "Synthetic workshop sample."))
+    real = note(vault, "normal")
+    real.write_text(real.read_text().replace("source: test", "source: demo-team"))
+    app = create_app(tmp_path / "test.sqlite3", vault=vault)
+    contexts = []
+
+    async def fake(provider, model, system, messages, **kwargs):
+        contexts.append(system + json.dumps(messages))
+        yield "Synthetic reply"
+
+    with TestClient(app) as client, patch("src.app.generate", fake):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name, shared=True) for name in ("Author", "Reviewer")]
+        client.post("/api/obsidian/sync").raise_for_status()
+        body = {"prompt": "Review the workshop sample", "bulter_ids": [bot["id"] for bot in bots]}
+        for required, expected in [([], "obsidian-normal"), (["obsidian-example"], "obsidian-example")]:
+            client.post("/api/missions", json={**body, "required_memory_ids": required}).raise_for_status()
+            result = wait_mission(client)
+            assert result["status"] == "completed"
+            assert [step["memory_ids"] for step in result["steps"]] == [[expected], [expected]]
+        assert ["Synthetic workshop sample." in context for context in contexts] == [False, False, True, True]

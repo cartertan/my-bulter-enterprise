@@ -223,7 +223,9 @@ function renderRequiredMemory() {
       if (input.checked && requiredMemory.size >= 20) { input.checked = false; notify('Choose at most 20 required notes.'); return; }
       if (input.checked) requiredMemory.add(memory.id); else requiredMemory.delete(memory.id);
     });
-    row.append(input, el('span', '', `${memory.title} · ${memory.category || 'reference'}${allowed ? '' : ' · not permitted for this team'}`));
+    const demo = [memory.category, memory.source].some(value => String(value).trim().toLowerCase() === 'demo');
+    const category = demo ? 'demo (explicit selection only)' : memory.category || 'reference';
+    row.append(input, el('span', '', `${memory.title} · ${category}${allowed ? '' : ' · not permitted for this team'}`));
     // Keep selected notes visible so revoked selections can still be removed.
     // Unselectable notes should not bury the brief and Start mission control.
     if (!allowed && !input.checked) { unavailable.append(row); unavailableCount += 1; }

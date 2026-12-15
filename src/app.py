@@ -1474,7 +1474,8 @@ def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
         build_context(bot, selected, prompt, handoffs)
         return selected
     # Explicitly marked demo data must never silently become user requirements.
-    eligible = [note for note in eligible if note.get("category") != "demo" and note.get("source") != "demo"]
+    eligible = [note for note in eligible
+                if all(str(note.get(field, "")).strip().casefold() != "demo" for field in ("category", "source"))]
     build_context(bot, [], prompt, handoffs)  # Fail explicitly if the task alone cannot fit.
     stop = set("the and for with from about what how does this that are you your please carter".split())
     terms = set(re.findall(r"[\w]+", prompt.casefold())) - stop

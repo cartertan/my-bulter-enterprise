@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Demo notes in automatic retrieval — 15 December 2026
+
+- Automatic selection now ignores exact demo markers regardless of case and surrounding whitespace. The required-note picker identifies these notes as explicit selection only. Similar source names such as `demo-team` remain eligible.
+- The regression reproduced unintended selection before the fix and verified both automatic exclusion and permitted explicit use afterward. In an isolated local mission with synthetic Obsidian notes, Qwen 3.8 27B and Granite 4.1 30B both selected only the ordinary preference. Both steps completed, the reviewer returned `criteria_pass` and user acceptance remained `not_assessed`.
+- All 909 tests, three JavaScript syntax checks and the 80-file preflight passed. This verifies marker handling only. Broader retrieval relevance and rendered browser behavior remain open.
+
 ### Stale team approvals across tabs — 15 December 2026
 
 - The composer sends the ordered Bulter IDs, providers and models shown at approval. Mission admission compares them with the saved team before provider checks. A mismatch returns HTTP 412, clears approvals and refreshes the composer without retrying the request.
