@@ -485,7 +485,8 @@ function renderDetail() {
     const block = el('div', 'step');
     const title = el('div', 'step-head');
     title.append(el('strong', '', `${index + 1}. ${step.section_scope ? step.section_id + ' · ' : ''}${step.name}`), el('small', '', `${labels[step.provider]} / ${step.model}`), el('span', `badge ${step.status === 'partial' ? 'cloud' : ''}`, missionStatusLabel(step.status)));
-    block.append(title, el('p', 'help', `${step.memory_ids.length} notes selected from ${step.eligible_memory_count ?? step.memory_ids.length} permitted notes`));
+    const permitted = step.eligible_memory_count == null ? '' : ` of ${step.eligible_memory_count} permitted`;
+    block.append(title, el('p', 'help', `Selected notes · ${step.memory_ids.length}${permitted}${step.memory_selection ? ' · ' + step.memory_selection : ''}`));
     for (const note of step.memory_provenance || []) block.append(el('p', 'help', `${note.title} · ${note.category} · ${note.source_path || 'Local memory'} · SHA-256 ${note.revision}`));
     if (step.source_check) block.append(el('p', 'help', `Source references: ${step.source_check.state}. Factual accuracy and claim support remain unassessed.${step.source_check.error ? ' ' + step.source_check.error : ''}`));
     if (step.layout_check) block.append(el('p', 'help', `Section layout: ${step.layout_check.state}. Visual appearance remains unassessed.${step.layout_check.error ? ' ' + step.layout_check.error : ''}`));

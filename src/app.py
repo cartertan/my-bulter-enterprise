@@ -1416,10 +1416,29 @@ def reviewer_revision_context(feedback: dict) -> dict:
             'blocking_checks': assessment.get('blocking_checks', [])}
 
 
+def is_demo_note(note: dict) -> bool:
+    """Use the same demo marker for retrieval and the displayed selection history."""
+    return any(str(note.get(field, "")).strip().casefold() == "demo" for field in ("category", "source"))
+
+
+def memory_selection_record(notes: list[dict], eligible_count: int, explicit: bool) -> dict:
+    """Snapshot selected note metadata without copying note bodies into mission history."""
+    revisions = {note["id"]: revision_hash(note) for note in notes}
+    return {
+        "memory_ids": [note["id"] for note in notes],
+        "memory_revisions": revisions,
+        "memory_selection": "explicit required notes only" if explicit else "local keyword ranking within context limit",
+        "eligible_memory_count": eligible_count,
+        "memory_provenance": [
+            {"id": note["id"], "title": note["title"], "source_path": note.get("source_path", ""),
+             "category": "demo" if is_demo_note(note) else note.get("category", "reference"),
+             "revision": revisions[note["id"]]} for note in notes],
+    }
+
+
 def automatic_memory(memories: list[dict], bot: dict, cloud: bool) -> list[dict]:
     """Apply the same permission and demo filters during planning and retrieval."""
-    return [note for note in eligible_memory(memories, bot, cloud)
-            if all(str(note.get(field, "")).strip().casefold() != "demo" for field in ("category", "source"))]
+    return [note for note in eligible_memory(memories, bot, cloud) if not is_demo_note(note)]
 
 
 def plan_handoff_budgets(bots: list[dict], prompt: str, references: list[dict],
@@ -1805,14 +1824,13 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             mission["status"] = "running"
             store.put("mission", mission)
             async with asyncio.timeout(600):
-                for bot, (system, messages, notes) in zip(mission["team"], contexts):
+                for bot, (system, messages, notes, selection) in zip(mission["team"], contexts):
                     permitted = {m["id"]: revision_hash(m) for m in eligible_memory(store.all("memory"), bot, False)}
                     if any(permitted.get(note["id"]) != revision_hash(note) for note in notes):
                         raise ProviderError("Selected memory changed or permission was revoked before artifact review.")
                     step = {"bulter_id": bot["id"], "name": bot["name"], "provider": bot["provider"],
                             "model": bot["model"], "status": "running", "output": "",
-                            "memory_ids": [note["id"] for note in notes],
-                            "memory_revisions": {note["id"]: revision_hash(note) for note in notes}}
+                            **selection}
                     mission["steps"].append(step)
                     store.put("mission", mission)
                     options = dict(bot)
@@ -1908,7 +1926,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                         memories, bot, False, prompt, references, parent.get("required_memory_ids"),
                         ranking_text="\n".join([parent["prompt"], *parent["sections"], *parent["review_criteria"]]))
                     system, messages = build_context(bot, notes, prompt, references)
-                    contexts.append((system, messages, notes))
+                    selection = memory_selection_record(notes, len(eligible_memory(memories, bot, False)),
+                                                        bool(parent.get("required_memory_ids")))
+                    contexts.append((system, messages, notes, selection))
             except ProviderError as exc:
                 raise HTTPException(400, str(exc)) from exc
             mission = {"id": str(uuid4()), "section_source_mission_id": identifier,
@@ -2251,17 +2271,13 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     if any(permitted.get(note["id"]) != revision_hash(note) for note in notes):
                         raise ProviderError("Selected memory changed or permission was revoked before generation. Start a new mission after reviewing the notes.")
                     step = {"bulter_id": bot["id"], "name": bot["name"], "provider": bot["provider"],
-                            "model": bot["model"], "memory_ids": [m["id"] for m in notes], "output": "", "status": "running",
+                            "model": bot["model"], "output": "", "status": "running",
                             "handoff_budget": budget}
                     step.update(section_id=f"section-{section_index + 1}", section_scope=scope,
                                 draft_revision=mission.get("resume_attempt", 0) + 1,
                                 source_revision=revision_hash(mission["source_revisions"]), review_state="not_assessed")
-                    step["memory_selection"] = "explicit required notes only" if mission.get("required_memory_ids") else "local keyword ranking within context limit"
-                    step["memory_revisions"] = {m["id"]: revision_hash(m) for m in notes}
-                    step["memory_provenance"] = [{"id": m["id"], "title": m["title"],
-                        "source_path": m.get("source_path", ""), "category": m.get("category", "reference"),
-                        "revision": revision_hash(m)} for m in notes]
-                    step["eligible_memory_count"] = len(eligible_memory(memories, bot, cloud))
+                    step.update(memory_selection_record(notes, len(eligible_memory(memories, bot, cloud)),
+                                                        bool(mission.get("required_memory_ids"))))
                     mission["steps"].append(step)
                     store.put("mission", mission)
                     system, messages = build_context(bot, notes, prompt, handoffs)

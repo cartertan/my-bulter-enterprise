@@ -1634,6 +1634,14 @@ def test_section_artifact_reviews_bind_two_local_assessments(tmp_path: Path, var
         assert result['section_source_mission_id'] == 'source'
         if variant == 'pass':
             assert [step['memory_ids'] for step in result['steps']] == [[topical['id']]] * 2
+        if variant in {'pass', 'required_notes'}:
+            selected = topical if variant == 'pass' else note
+            for step in result['steps']:
+                assert step['eligible_memory_count'] == 2
+                assert step['memory_selection'].startswith('explicit' if variant == 'required_notes' else 'local')
+                assert step['memory_provenance'] == [{
+                    'id': selected['id'], 'title': selected['title'], 'source_path': '',
+                    'category': selected['category'], 'revision': revision_hash(selected)}]
         assert app.state.store.get('mission', 'source') == parent
         download = client.get(f"/api/missions/{result['id']}/export/pptx")
         assert download.status_code == (200 if result['status'] == 'completed' else 400)

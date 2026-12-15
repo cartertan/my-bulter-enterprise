@@ -601,6 +601,8 @@ def test_obsidian_demo_source_requires_explicit_selection(tmp_path: Path) -> Non
             result = wait_mission(client)
             assert result["status"] == "completed"
             assert [step["memory_ids"] for step in result["steps"]] == [[expected], [expected]]
+            for step in result["steps"]:
+                assert step["memory_provenance"][0]["category"] == ("demo" if required else "preference")
         assert ["Synthetic workshop sample." in context for context in contexts] == [False, False, True, True]
 
 
@@ -631,3 +633,29 @@ def test_automatic_memory_uses_brief_and_current_scope_only(tmp_path: Path) -> N
             assert set(step["memory_ids"]) == {notes["Workshop"], notes[scope]}
             assert "MARKER_Serialization" not in contexts[index]
             assert "OUTPUT ALLOWANCE" in contexts[index]
+
+
+def test_note_summary_omits_unknown_historical_totals() -> None:
+    """Report only recorded eligibility and selection details for historical reviews."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    start = source.index('const permitted = step.eligible_memory_count')
+    script = """
+const assert = require('node:assert/strict');
+const el = (tag, cls, text) => text;
+function render(step) {
+  const title = '', rows = [], block = {append(...items){rows.push(...items)}};
+""" + source[start:source.index('if (step.source_check)', start)] + """
+  return rows.slice(1);
+}
+assert.deepEqual(render({memory_ids:['legacy']}),['Selected notes · 1']);
+assert.deepEqual(render({memory_ids:[],eligible_memory_count:0}),['Selected notes · 0 of 0 permitted']);
+assert.deepEqual(render({memory_ids:['one'],eligible_memory_count:2,memory_selection:'explicit required notes only',
+  memory_provenance:[{title:'Example',category:'demo',source_path:'sample.md',revision:'abc'}]}),
+  ['Selected notes · 1 of 2 permitted · explicit required notes only','Example · demo · sample.md · SHA-256 abc']);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)

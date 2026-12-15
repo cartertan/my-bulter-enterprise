@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Note history for assembled presentation reviews — 16 December 2026
+
+- Both reviewers now retain the selection method, permitted count, selected note titles, categories, source paths and revision hashes. Demo markers take precedence over preference labels. Older records omit unknown totals.
+- Automatic and explicit review tests both reproduced missing metadata before the fix. In isolated app runs with synthetic notes and simulated providers, Node executed the served controls and verified the correct title, hash, selection method and one of two permitted notes for all four assessments.
+- All 917 tests, three JavaScript checks and the 80-file preflight passed. Browser rendering and broader relevance remain unverified. No acceptance status changed.
+
 ### Revising an incomplete outline — 16 December 2026
 
 - Revision feedback now tells the author when the previous draft reached its output limit and asks for a complete replacement within the allowance. The fresh reviewer receives the replacement without the truncated draft or recovery instructions.
