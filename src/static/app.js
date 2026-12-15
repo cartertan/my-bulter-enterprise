@@ -154,15 +154,27 @@ function openRemoveBulter(bot) {
   $('#remove-bulter-form .form-error').textContent = '';
   $('#remove-bulter-dialog').showModal();
 }
+let approvalTeam = null;
 function renderTeam() {
   team = team.filter(id => state.bulters.some(b => b.id === id));
+  // Team shortcuts and provider edits bypass the picker. Polling the same route must preserve consent.
+  const route = JSON.stringify(team.map(id => {
+    const bot = state.bulters.find(b => b.id === id);
+    return [id, bot.provider, bot.model];
+  }));
+  if (route !== approvalTeam) {
+    for (const id of ['#cloud-consent', '#attachment-cloud-consent', '#review-partial-output']) {
+      const input = $(id);
+      if (input) input.checked = false;
+    }
+    approvalTeam = route;
+  }
   $('#team-picker').replaceChildren(...state.bulters.map(bot => {
     const index = team.indexOf(bot.id);
     const option = button(`${index >= 0 ? `${index + 1}. ` : '＋ '}${bot.name}`, `team-option ${index >= 0 ? 'selected' : ''}`, () => {
       if (team.includes(bot.id)) team = team.filter(id => id !== bot.id);
       else if (team.length < 4) team.push(bot.id);
       else return notify('Choose at most four Bulters for one mission.');
-      $('#cloud-consent').checked = false;
       renderTeam();
     });
     option.append(el('small', '', `${labels[bot.provider]} · ${bot.model}`)); return option;

@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Mission approvals after team changes — 15 December 2026
+
+- The composer clears cloud sharing, attachment sharing and incomplete-draft review approvals when the selected Bulters, their order, provider or model changes. Refreshing unchanged selections and editing unselected Bulters preserve approvals.
+- The new regression failed before the change and passed afterward. An isolated app check ran the served JavaScript in Node against dashboard snapshots before and after a synthetic model edit. All three approvals cleared and the API rejected the unapproved mission with HTTP 400 before generation. No live provider calls or saved user assignments were involved.
+- All 905 tests, three JavaScript syntax checks and the 80-file source preflight passed. This covers changes observed by the composer. Concurrent edits in another tab before refresh and rendered browser interaction remain unverified.
+
 ### Finding resumed missions — 15 December 2026
 
 - Failed or interrupted missions with an existing retry now link directly to the next attempt. Follow-ups link to their immediate predecessor, which can itself be a retry. Navigation uses recorded IDs and starts no new calls.

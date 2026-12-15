@@ -495,3 +495,52 @@ assert.match(Object.keys(controls()).join(' '),/unavailable/);
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_mission_approvals_follow_selected_team() -> None:
+    """Refresh preserves consent only for the same ordered agents and destinations."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    start = source.index('let approvalTeam =')
+    script = source[start:source.index('function renderRequiredMemory(')] + """
+const assert = require('node:assert/strict');
+const controls = new Map();
+const $ = id => {
+  if (!controls.has(id)) controls.set(id,{replaceChildren(...items){this.items=items}});
+  return controls.get(id);
+};
+const button = (text,cls,click) => ({click,append(){}});
+const el = () => ({}), labels = {}, cloud = p => p !== 'ollama', renderRequiredMemory = () => {};
+const state = {missions:[],bulters:['a','b','c'].map(id=>({id,name:id,provider:'openai',model:'one'}))};
+const approvals = ['#cloud-consent','#attachment-cloud-consent','#review-partial-output'].map($);
+let team = ['a','b'];
+function approve(){approvals.forEach(input=>input.checked=true)}
+function check(expected){renderTeam();for(const input of approvals)assert.equal(input.checked,expected)}
+renderTeam();
+approve();
+state.bulters = JSON.parse(JSON.stringify(state.bulters));
+state.bulters[2].model='other';
+check(true);
+team=['b','a'];
+check(false);
+approve();
+state.bulters[0].model='two';
+check(false);
+approve();
+state.bulters[0].provider='anthropic';
+check(false);
+approve();
+team=['c'];
+check(false);
+approve();
+$('#team-picker').items[0].click();
+check(false);
+approve();
+state.bulters.pop();
+check(false);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
