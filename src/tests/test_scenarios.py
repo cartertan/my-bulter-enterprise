@@ -367,3 +367,35 @@ assert.equal(standardOfficeDownloadAllowed({...done,review_criteria:['one']}),fa
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_reviewer_recommendation_tracks_local_chat_catalog() -> None:
+    """Refresh recommendations across upgrades, unavailable chat models and disconnects."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function renderRecommendations('):source.index("$('#diagram-bulter').addEventListener")]
+    script = function + """
+const assert = require('node:assert/strict');
+const providers = [], imageEngine = null;
+let rows;
+const $ = () => ({replaceChildren(...items){rows=items}});
+const el = (tag, cls, text) => tag === 'td' ? text : {cells:[],append(v){this.cells.push(v)}};
+function check(models, expected, status) {
+  const local = {id:'ollama',status:'Connected',models,installed_models:[...(models || []),'granite4.2:30b']};
+  providers.splice(0,providers.length,...(models === null ? [] : [local]));
+  renderRecommendations();
+  const cells = rows.find(row=>row.cells[0].startsWith('Document review')).cells;
+  assert.equal(cells[1],expected);
+  assert.equal(cells[3],status);
+}
+check(['granite4.1:30b'],'granite4.1:30b','Installed');
+check(['granite4.1:30b','granite4.2:30b'],'granite4.2:30b','Installed');
+check(['other'],'Granite 4.2 or 4.1 (30B)','No matching chat model');
+check([],'Granite 4.2 or 4.1 (30B)','No matching chat model');
+check(null,'Granite 4.2 or 4.1 (30B)','Connection unavailable');
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)

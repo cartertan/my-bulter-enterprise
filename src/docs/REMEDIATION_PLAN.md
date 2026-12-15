@@ -1,5 +1,10 @@
 ## Mission reliability and artifact delivery remediation
 
+### Local reviewer selection — 15 December 2026
+
+- Check connections now recommends Granite 4.2 30B when Ollama lists it for chat, then Granite 4.1 30B if available. Saved assignments stay unchanged. Regression cases cover both versions, non-chat inventory, an empty catalog and disconnection.
+- Release checks passed with 901 tests, three JavaScript syntax checks and 80 source files. An isolated app mission with local Qwen 3.8 27B and Granite 4.1 30B completed. The draft correctly described the pending workshop without inventing a date or owner, but used a JSON wrapper. The reviewer returned `criteria_pass`. User acceptance remains `not_assessed`. Granite 4.2 selection was tested with a simulated catalog only.
+
 ### Daily usability: distinguish template output from response exports — 12 December 2026
 
 - Completed single-agent template workflows offered generic Download Word/PowerPoint alongside Download using the source. The generic exporter wraps the final response in a new report: for exact edits that response is replacement JSON, and for placeholders it does not preserve the source layout. Those generic controls are now omitted for explicit edit/design-reuse/placeholder missions with a selected template. The source-preserving download remains available. Reference-mode and ordinary drafting downloads are unchanged; backend API behavior remains unchanged.

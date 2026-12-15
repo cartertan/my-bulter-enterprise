@@ -501,12 +501,14 @@ function renderMemory() {
 function renderRecommendations() {
   const local = providers.find(p => p.id === 'ollama');
   const installed = new Set(local?.installed_models || local?.models || []);
+  // Suggest only discovered chat models. Refreshing must never reassign a saved Bulter.
+  const reviewer = ['granite4.2:30b', 'granite4.1:30b'].find(id => local?.models?.includes(id));
   const rows = [
     ['Architecture, PKI and editable diagrams', 'qwen3.8:27b', 'Diagram Bulter for Mermaid text; diagram command for safe SVG'],
     ['Proposals and general technical drafting', 'qwen3.8:27b', 'Assign to a Bulter; provide source notes and verify claims'],
     ['Quick summaries and everyday drafting', 'gemma4:e4b', 'Lightweight first draft; use a reviewer for important work'],
     ['Python, shell and code review', 'devstral-small-2:latest', 'Draft code as text; review and test before execution'],
-    ['Document review and second opinion', 'granite4.1:30b', 'Use as a separate review step with the original evidence'],
+    ['Document review and second opinion', reviewer, 'Use as a separate review step with the original evidence'],
     ['Alternative reasoning and analysis', 'qwen3.6:35b-a3b', 'Keep as an existing alternative; compare on your own tasks'],
     ['Illustrations and visual concepts', 'FLUX.2 Klein 4B · MFLUX', 'Local illustrations: run the flux command'],
     ['Photorealism and bilingual lettering', 'Z-Image Turbo · MFLUX', 'Local photos: run the photo command; check lettering'],
@@ -514,6 +516,11 @@ function renderRecommendations() {
   ];
   $('#model-recommendations').replaceChildren(...rows.map(([work, model, usage]) => {
     const row = el('tr');
+    if (!model) {
+      const status = local?.status.startsWith('Connected') ? 'No matching chat model' : 'Connection unavailable';
+      for (const value of [work, 'Granite 4.2 or 4.1 (30B)', usage, status]) row.append(el('td', '', value));
+      return row;
+    }
     const availability = local?.status.startsWith('Connected') ? (installed.has(model) ? 'Installed' : 'Not installed') : 'Connection unavailable';
     const imageTask = model.startsWith('FLUX.') ? 'flux' : model.startsWith('Z-Image') ? 'photo' : null;
     const status = imageTask ? (imageEngine?.models?.[imageTask]?.status || 'Image engine status unavailable') : availability;
