@@ -17,7 +17,7 @@ const cloud = (p) => !['ollama', 'lmstudio'].includes(p);
 
 function attemptDescription(mission) {
   if (!mission.parent_mission_id) return '';
-  const source = `Original mission ${mission.parent_mission_id}.`;
+  const source = `Previous attempt ${mission.parent_mission_id}.`;
   if (mission.attempt_kind === 'revision') return `Revision attempt ${mission.resume_attempt} · ${source} The author and reviewer run again for every scope; the prior attempt is preserved.`;
   if (mission.attempt_kind === 'recovery') return `Recovery attempt ${mission.resume_attempt} · ${source} Completed steps are reused; unfinished steps restart.`;
   // Older saved attempts lack an explicit kind; do not infer whether steps were reused.
@@ -235,6 +235,14 @@ function openMission(identifier) {
   detail.focus({preventScroll: true});
   detail.scrollIntoView({behavior: 'smooth', block: 'start'});
 }
+function renderAttemptLinks(mission, head) {
+  // Retries share the same brief. Follow the recorded chain, never prompt similarity.
+  const previous = mission.parent_mission_id && state.missions.find(m => m.id === mission.parent_mission_id);
+  const next = state.missions.find(m => m.parent_mission_id === mission.id);
+  if (previous) head.append(button('Open previous attempt', 'secondary', () => openMission(previous.id)));
+  if (next) head.append(button('Open next attempt', 'secondary', () => openMission(next.id)));
+  return next;
+}
 function renderMissions() {
   $('#mission-list').replaceChildren();
   for (const mission of state.missions) {
@@ -292,9 +300,10 @@ function renderDetail() {
     try { await api(`missions/${mission.id}/stop`, 'POST'); await refresh(); }
     catch (error) { notify(error.message); }
   }));
+  const nextAttempt = renderAttemptLinks(mission, head);
   if (state.capabilities?.checkpoint_resume && mission.source_revisions && (mission.attachment_mode === 'reference' || (['edit', 'reuse_design'].includes(mission.attachment_mode) && mission.review_criteria?.length))
       && ['failed', 'cancelled', 'interrupted'].includes(mission.status)
-      && (mission.resume_attempt || 0) < 3 && !state.missions.some(m => m.parent_mission_id === mission.id)) {
+      && (mission.resume_attempt || 0) < 3 && !nextAttempt) {
     head.append(button('Resume unfinished steps', 'secondary', async () => {
       const disclosure = mission.cloud
         ? 'This calls cloud providers again and may incur charges. Approve sending the task, attachments, eligible notes and retained outputs to the selected providers?'
@@ -316,7 +325,7 @@ function renderDetail() {
       && (!mission.sections?.length || state.capabilities?.section_revision)
       && mission.review_criteria?.length && mission.steps.length === 2 * Math.max(1, mission.sections?.length || 0)
       && (mission.revision_round || 0) < 2 && (mission.resume_attempt || 0) < 3
-      && !state.missions.some(m => m.parent_mission_id === mission.id)) {
+      && !nextAttempt) {
     head.append(button(mission.status === 'completed' ? 'Recheck consistency and revise sections'
       : mission.sections?.length ? 'Revise all sections and review again' : 'Revise draft and review again', 'secondary', async () => {
       const message = mission.cloud

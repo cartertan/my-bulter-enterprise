@@ -1,5 +1,10 @@
 ## Mission reliability and artifact delivery remediation
 
+### Finding resumed missions — 15 December 2026
+
+- Failed or interrupted missions with an existing retry now link directly to the next attempt. Follow-ups link to their immediate predecessor, which can itself be a retry. Navigation uses recorded IDs and starts no new calls.
+- Isolated restart tests with simulated providers verified both failed and interrupted recovery. Node ran the served navigation code against dashboard responses and opened each pair in both directions. Extended regressions cover three attempts, unrelated reviews and stale links. All 904 tests, three JavaScript syntax checks and the 80-file source preflight passed. Browser rendering and live provider recovery remain unverified in this check.
+
 ### Recovery from section artifact reviews — 15 December 2026
 
 - The workspace links back to the source mission and opens an existing recovery attempt instead of offering a duplicate revision. Invalid or incomplete assessments, missing findings and exhausted limits now show guidance. The server still verifies raw evidence and permissions before revision.

@@ -207,6 +207,7 @@ assert.match(attemptDescription({...parent, attempt_kind:'revision'}), /run agai
 assert.doesNotMatch(attemptDescription({...parent, attempt_kind:'revision'}), /steps are reused/);
 assert.match(attemptDescription({...parent, attempt_kind:'recovery'}), /Completed steps are reused/);
 assert.match(attemptDescription(parent), /Follow-up attempt/);
+assert.match(attemptDescription(parent), /Previous attempt/);
 assert.doesNotMatch(attemptDescription(parent), /steps are reused|run again/);
 assert.equal(attemptDescription({}), '');
 """
@@ -279,7 +280,7 @@ const detail = {hidden:false, focus(options){assert.equal(options.preventScroll,
 const list = {items:[],replaceChildren(){this.items=[]},append(item){this.items.push(item)}};
 const $ = selector => selector === '#mission-detail' ? detail : list;
 const renderDetail = () => {rendered++};
-const button = (text, cls, action) => ({action,append(){}});
+const button = (text, cls, action) => ({text,action,append(){}});
 const el = () => ({});
 const missionStatusLabel = status => status;
 const state = {missions:[{id:'synthetic',status:'completed',prompt:'Long brief',team:[],created:0}]};
@@ -305,6 +306,23 @@ detail.hidden=true;
 openMission('synthetic');
 assert.equal(focused,1); assert.equal(scrolled,1);
 assert.equal(rendered,4);
+detail.hidden=false;
+const first={id:'first'}, middle={id:'middle',parent_mission_id:'first'}, last={id:'last',parent_mission_id:'middle'};
+state.missions=[last,{id:'unrelated',section_source_mission_id:'middle'},first,middle];
+const actions={};
+const head={append(item){actions[item.text]=item.action}};
+assert.equal(renderAttemptLinks(middle,head),last);
+assert.equal(rendered,4);
+actions['Open previous attempt']();
+assert.equal(selectedMission,'first');
+actions['Open next attempt']();
+assert.equal(selectedMission,'last');
+assert.equal(rendered,6);
+state.missions=[middle];
+actions['Open previous attempt']();
+assert.equal(selectedMission,'last');
+assert.equal(rendered,6);
+assert.equal(renderAttemptLinks(middle,{append(){assert.fail('stale link')}}),undefined);
 """
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
