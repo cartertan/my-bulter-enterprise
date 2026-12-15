@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Reviewed prose drafts — 15 December 2026
+
+- Authors now receive a text checklist with stable criterion IDs and direct prose guidance. Reviewers retain their JSON criteria and evidence checks. No draft is rewritten after generation.
+- Repeating the isolated local workshop mission with Qwen 3.8 27B and Granite 4.1 30B produced one plain sentence without a JSON wrapper. Both steps completed, the reviewer returned `criteria_pass` and user acceptance remained `not_assessed`. This example does not guarantee format compliance for other prompts.
+- Release checks passed with 902 tests, three JavaScript syntax checks and 80 source files.
+
 ### Local reviewer selection — 15 December 2026
 
 - Check connections now recommends Granite 4.2 30B when Ollama lists it for chat, then Granite 4.1 30B if available. Saved assignments stay unchanged. Regression cases cover both versions, non-chat inventory, an empty catalog and disconnection.

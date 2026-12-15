@@ -664,8 +664,14 @@ def criteria_prompt(prompt: str, criteria: list[str], reviewed_hash: str | None 
     """Expose user-defined criteria and, for the reviewer, a strict response schema."""
     if not criteria:
         return prompt
-    result = prompt + "\n\nREVIEW CRITERIA:\n" + json.dumps(
-        {f"criterion-{index + 1}": text for index, text in enumerate(criteria)}, ensure_ascii=False)
+    requirements = {f"criterion-{index + 1}": text for index, text in enumerate(criteria)}
+    # A JSON example can prime the author to wrap ordinary prose in an object.
+    if reviewed_hash is None:
+        checklist = "\n".join(f"- {key}: " + value.replace("\n", "\n  ")
+                              for key, value in requirements.items())
+    else:
+        checklist = json.dumps(requirements, ensure_ascii=False)
+    result = prompt + "\n\nREVIEW CRITERIA:\n" + checklist
     if any(text.startswith('Forbidden native flow label: ') for text in criteria):
         result += ('\nForbidden native flow label forbids an exact case-sensitive flow_steps label in '
                    'every native slide. Do not merely rename a wrong actor: correct the workflow to '
@@ -736,7 +742,9 @@ def criteria_prompt(prompt: str, criteria: list[str], reviewed_hash: str | None 
                    'Return the deliverable itself in the requested format. Do not add unrequested '
                    'draft wrappers, compliance_notes, word_count_verification or self-assessment metadata. '
                    'When a structured outline or Office edit schema is required, preserve that exact schema; '
-                   'do not replace it with plain prose or nest it inside a new wrapper.')
+                   'do not replace it with plain prose or nest it inside a new wrapper. '
+                   'For ordinary prose without a requested schema, write the text directly. '
+                   'For a one-sentence update, return just the sentence.')
     return result
 
 

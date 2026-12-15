@@ -2305,6 +2305,25 @@ def test_word_limit_does_not_infer_contract_from_unrelated_numbers() -> None:
     assert 'inclusive limit' in criteria_prompt('Draft', ['Maximum retained draft words: 150'])
 
 
+def test_prose_author_checklist_keeps_json_for_reviewer_only() -> None:
+    """Avoid a sample object for ordinary drafts without changing review evidence."""
+    import json
+    from src.app import criteria_prompt
+
+    task = 'Draft a one-sentence update.'
+    criteria = ['Keep “pending review”.\nNo date.', 'Maximum retained draft words: 50']
+    author = criteria_prompt(task, criteria)
+    assert 'REVIEW CRITERIA:\n- criterion-1: Keep “pending review”.\n  No date.\n- criterion-2:' in author
+    assert 'return just the sentence' in author
+    assert '{"criterion-1"' not in author
+    reviewer = criteria_prompt(task, criteria, 'a' * 64)
+    assert json.loads(reviewer.split('REVIEW CRITERIA:\n')[1].splitlines()[0]) == {
+        'criterion-1': criteria[0], 'criterion-2': criteria[1]}
+    assert 'return just the sentence' not in reviewer
+    schema_task = 'Return only JSON matching {"title": "text"}.'
+    assert criteria_prompt(schema_task, criteria).startswith(schema_task)
+
+
 def test_plain_draft_quote_choices_preserve_literal_json_and_whitespace() -> None:
     """Unrecognized JSON is not decoded to allow fabricated or normalized quotations."""
     import json
