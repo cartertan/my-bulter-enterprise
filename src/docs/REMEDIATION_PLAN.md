@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Section review attempt limit — 15 December 2026
+
+- The workspace now explains the three-attempt limit instead of offering a fourth local artifact review that the API rejects. Inspection and evidence downloads remain available.
+- An isolated app check executed served JavaScript in Node against synthetic dashboard state. The review action remained after one and two attempts and changed to guidance after three, including failed and cancelled attempts. The API regression confirmed rejection before model calls. No browser rendering or model accuracy claim is implied.
+- Release checks passed with 903 tests, three JavaScript syntax checks and 80 source files.
+
 ### Reviewed prose drafts — 15 December 2026
 
 - Authors now receive a text checklist with stable criterion IDs and direct prose guidance. Reviewers retain their JSON criteria and evidence checks. No draft is rewritten after generation.

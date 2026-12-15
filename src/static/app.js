@@ -325,7 +325,11 @@ function renderDetail() {
   }
   if (state.capabilities?.section_presentation_inspection && mission.sections?.length
       && mission.status === 'completed' && mission.section_timing_check?.state === 'pass') {
-    if (!mission.cloud) head.append(button('Run two local artifact reviews', 'secondary', async () => {
+    // The API counts every attempt for this source, including failed and cancelled runs.
+    const attempts = state.missions.filter(m => m.section_source_mission_id === mission.id).length;
+    if (!mission.cloud && attempts >= 3) {
+      head.append(el('p', 'help', 'All three artifact review attempts have been used. Start a new section mission for another review.'));
+    } else if (!mission.cloud) head.append(button('Run two local artifact reviews', 'secondary', async () => {
       try {
         const child = await api(`missions/${mission.id}/review-section-artifact`, 'POST', {});
         selectedMission = child.id; await refresh();

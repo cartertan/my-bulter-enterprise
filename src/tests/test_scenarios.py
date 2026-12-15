@@ -399,3 +399,37 @@ check(null,'Granite 4.2 or 4.1 (30B)','Connection unavailable');
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_section_review_button_respects_source_attempt_limit() -> None:
+    """Keep inspection available when the API would reject a fourth local review."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    start = source.index('if (state.capabilities?.section_presentation_inspection')
+    controls = source[start:source.index("if (mission.attempt_kind === 'section_artifact_review' && mission.status === 'completed')", start)]
+    script = """
+const assert = require('node:assert/strict');
+const button = label => label;
+const el = (tag, cls, text) => text;
+function render(count, cloud=false) {
+  const mission = {id:'source', cloud, sections:['first'], status:'completed', section_timing_check:{state:'pass'}};
+  const missions = ['failed','cancelled','completed'].slice(0,count).map(status => ({status,section_source_mission_id:'source'}));
+  missions.push(mission, {section_source_mission_id:'other'}, {parent_mission_id:'source'});
+  const state = {missions,capabilities:{section_presentation_inspection:true}};
+  const labels = [];
+  const head = {append: label => labels.push(label)};
+""" + controls + """
+  return labels.join(' | ');
+}
+assert.match(render(2), /Run two local artifact reviews/);
+assert.doesNotMatch(render(3), /Run two local artifact reviews/);
+assert.match(render(3), /All three artifact review attempts/);
+assert.match(render(3), /Inspect section PowerPoint/);
+assert.match(render(3), /Download section review evidence/);
+assert.doesNotMatch(render(3,true), /Run two local|All three/);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
