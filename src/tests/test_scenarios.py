@@ -602,3 +602,32 @@ def test_obsidian_demo_source_requires_explicit_selection(tmp_path: Path) -> Non
             assert result["status"] == "completed"
             assert [step["memory_ids"] for step in result["steps"]] == [[expected], [expected]]
         assert ["Synthetic workshop sample." in context for context in contexts] == [False, False, True, True]
+
+
+def test_automatic_memory_uses_brief_and_current_scope_only(tmp_path: Path) -> None:
+    """Generated output guidance must not pull unrelated notes into either agent's context."""
+    app = create_app(tmp_path / "retrieval.sqlite3")
+    contexts = []
+
+    async def fake(provider, model, system, messages, **kwargs):
+        """Record the synthetic prompts received by both agents."""
+        contexts.append(system + json.dumps(messages))
+        yield "Synthetic response"
+
+    with TestClient(app) as client, patch("src.app.generate", fake):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name, shared=True) for name in ("Author", "Reviewer")]
+        notes = {}
+        for title in ("Workshop", "Issuance", "Renewal", "Serialization wrappers"):
+            record = client.post("/api/memories", json={"title": title, "content": "MARKER_" + title})
+            notes[title] = record.json()["id"]
+        client.post("/api/missions", json={"prompt": "Workshop", "sections": ["Issuance", "Renewal"],
+                                           "bulter_ids": [bot["id"] for bot in bots]}).raise_for_status()
+        result = wait_mission(client)
+        assert result["status"] == "completed"
+        assert len(contexts) == len(result["steps"]) == 4
+        for index, step in enumerate(result["steps"]):
+            scope = "Issuance" if index < 2 else "Renewal"
+            assert set(step["memory_ids"]) == {notes["Workshop"], notes[scope]}
+            assert "MARKER_Serialization" not in contexts[index]
+            assert "OUTPUT ALLOWANCE" in contexts[index]

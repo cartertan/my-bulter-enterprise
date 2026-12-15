@@ -1523,7 +1523,11 @@ def test_section_artifact_reviews_bind_two_local_assessments(tmp_path: Path, var
     entered = threading.Event()
     with TestClient(app) as client:
         client.headers['x-bulter-token'] = app.state.csrf
-        bots = [add_bot(client, 'Author', shared=variant == 'required_notes'), add_bot(client, 'Reviewer', shared=variant == 'required_notes')]
+        shared = variant in {'pass', 'required_notes'}
+        bots = [add_bot(client, name, shared=shared) for name in ('Author', 'Reviewer')]
+        if variant == 'pass':
+            topical = client.post('/api/memories', json={'title': 'Consent', 'content': 'Relevant'}).json()
+            client.post('/api/memories', json={'title': 'Rendered layout', 'content': 'Unrelated'}).raise_for_status()
         outline = timed_outline(60, 0)
         if variant == 'native_quote':
             outline['slides'][0]['body'] = 'Explicit consent says "yes".'
@@ -1600,6 +1604,8 @@ def test_section_artifact_reviews_bind_two_local_assessments(tmp_path: Path, var
             assert all(step['memory_revisions'] == parent['required_memory_revisions'] for step in result['steps'])
         assert result['acceptance_status'] == 'not_assessed'
         assert result['section_source_mission_id'] == 'source'
+        if variant == 'pass':
+            assert [step['memory_ids'] for step in result['steps']] == [[topical['id']]] * 2
         assert app.state.store.get('mission', 'source') == parent
         download = client.get(f"/api/missions/{result['id']}/export/pptx")
         assert download.status_code == (200 if result['status'] == 'completed' else 400)

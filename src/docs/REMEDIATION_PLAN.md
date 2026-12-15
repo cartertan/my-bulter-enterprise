@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Automatic note relevance — 16 December 2026
+
+- Generated output limits and review instructions could select unrelated notes. Ranking now uses the brief, current section and user criteria. Whole-artifact review considers all section scopes. The full model prompt still counts toward context limits.
+- A two-section regression failed before the fix. It now verifies the correct notes across four calls. Both assembled-artifact reviewers also excluded a note matching only generated guidance.
+- In an isolated local mission, Qwen 3.8 27B and Granite 4.1 30B selected only the relevant synthetic note. Both completed, the reviewer returned `criteria_pass` and user acceptance stayed `not_assessed`. All 910 tests, three JavaScript syntax checks and the 80-file preflight passed. Keyword matching can still miss synonyms.
+
 ### Demo notes in automatic retrieval — 15 December 2026
 
 - Automatic selection now ignores exact demo markers regardless of case and surrounding whitespace. The required-note picker identifies these notes as explicit selection only. Similar source names such as `demo-team` remain eligible.

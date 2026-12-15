@@ -1459,7 +1459,8 @@ def bounded_output(text: str, budget: int) -> tuple[str, bool]:
 
 
 def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
-                  handoffs: list[dict], required_ids: list[str] | None = None) -> list[dict]:
+                  handoffs: list[dict], required_ids: list[str] | None = None,
+                  *, ranking_text: str | None = None) -> list[dict]:
     """Filter egress first, rank local keywords, then fit complete notes to context.
 
     This is lexical retrieval, not semantic search. Never truncate the user's
@@ -1478,7 +1479,9 @@ def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
                 if all(str(note.get(field, "")).strip().casefold() != "demo" for field in ("category", "source"))]
     build_context(bot, [], prompt, handoffs)  # Fail explicitly if the task alone cannot fit.
     stop = set("the and for with from about what how does this that are you your please carter".split())
-    terms = set(re.findall(r"[\w]+", prompt.casefold())) - stop
+    # Rank against user-authored text, but measure fit against the complete model prompt.
+    query = prompt if ranking_text is None else ranking_text
+    terms = set(re.findall(r"[\w]+", query.casefold())) - stop
     documents = [set(re.findall(r"[\w]+", (m["title"] + " " + m["content"]).casefold())) for m in eligible]
     weights = {term: math.log(1 + len(eligible) / (1 + sum(term in d for d in documents))) for term in terms}
     ranked = []
@@ -1891,7 +1894,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             contexts = []
             try:
                 for bot in bots:
-                    notes = select_memory(memories, bot, False, prompt, references, parent.get("required_memory_ids"))
+                    notes = select_memory(
+                        memories, bot, False, prompt, references, parent.get("required_memory_ids"),
+                        ranking_text="\n".join([parent["prompt"], *parent["sections"], *parent["review_criteria"]]))
                     system, messages = build_context(bot, notes, prompt, references)
                     contexts.append((system, messages, notes))
             except ProviderError as exc:
@@ -2227,7 +2232,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     budget = (mission["section_budgets"][section_index] if mission.get("section_budgets")
                               else mission["handoff_budgets"])[bot_index]
                     prompt = output_budget_prompt(prompt, budget)
-                    notes = select_memory(memories, bot, cloud, prompt, handoffs, mission.get("required_memory_ids"))
+                    notes = select_memory(
+                        memories, bot, cloud, prompt, handoffs, mission.get("required_memory_ids"),
+                        ranking_text="\n".join([mission["prompt"], scope, *criteria]))
                     # The mission snapshot is stable, but permission or content may change between calls.
                     permitted = {note["id"]: revision_hash(note)
                                  for note in eligible_memory(store.all("memory"), bot, cloud)}
