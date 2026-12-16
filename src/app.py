@@ -1492,6 +1492,31 @@ def bounded_output(text: str, budget: int) -> tuple[str, bool]:
     return text[:low], True
 
 
+def memory_terms(query: str) -> set[str]:
+    """Use identical user keywords for planning and ranking."""
+    stop = set("the and for with from about what how does this that are you your please carter".split())
+    return set(re.findall(r"[\w]+", query.casefold())) - stop
+
+
+def note_words(note: dict) -> set[str]:
+    """Tokenize the same note fields during planning and retrieval."""
+    return set(re.findall(r"[\w]+", (note["title"] + " " + note["content"]).casefold()))
+
+
+def preference_note(note: dict) -> bool:
+    """Preferences qualify for automatic retrieval even without keyword overlap."""
+    return note.get("category") == "preference" or note.get("source_path", "").startswith("20 Preferences/")
+
+
+def matching_note_users(memories: list[dict], bots: list[dict], cloud: bool,
+                        prompt: str, scope: str, criteria: list[str]) -> set[str]:
+    """Reserve optional space only for reviewers with a candidate in this section."""
+    terms = memory_terms("\n".join([prompt, scope, *criteria]))
+    return {bot["id"] for bot in bots[1:] if any(
+        preference_note(note) or not terms.isdisjoint(note_words(note))
+        for note in automatic_memory(memories, bot, cloud))}
+
+
 def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
                   handoffs: list[dict], required_ids: list[str] | None = None,
                   *, ranking_text: str | None = None) -> list[dict]:
@@ -1510,18 +1535,17 @@ def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
     # Explicitly marked demo data must never silently become user requirements.
     eligible = automatic_memory(memories, bot, cloud)
     build_context(bot, [], prompt, handoffs)  # Fail explicitly if the task alone cannot fit.
-    stop = set("the and for with from about what how does this that are you your please carter".split())
     # Rank against user-authored text, but measure fit against the complete model prompt.
     query = prompt if ranking_text is None else ranking_text
-    terms = set(re.findall(r"[\w]+", query.casefold())) - stop
-    documents = [set(re.findall(r"[\w]+", (m["title"] + " " + m["content"]).casefold())) for m in eligible]
+    terms = memory_terms(query)
+    documents = [note_words(note) for note in eligible]
     weights = {term: math.log(1 + len(eligible) / (1 + sum(term in d for d in documents))) for term in terms}
     ranked = []
     for note, words in zip(eligible, documents):
         title_words = set(re.findall(r"[\w]+", note["title"].casefold()))
         score = sum(weights[t] * (3 if t in title_words else 1) for t in terms & words)
         # Keep basic response preferences available even when not named in a task.
-        baseline = note.get("category") == "preference" or note.get("source_path", "").startswith("20 Preferences/")
+        baseline = preference_note(note)
         if score or baseline:
             ranked.append((score + (2 if baseline else 0), note))
     selected = []
@@ -2580,9 +2604,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 raise HTTPException(400, str(exc)) from exc
         try:
             required_notes = [m for m in memories if m["id"] in data.required_memory_ids]
-            note_users = {bot["id"] for bot in bots if automatic_memory(memories, bot, cloud)}
             section_budgets = []
             for section_index, scope in enumerate(data.sections or [""]):
+                note_users = matching_note_users(memories, bots, cloud, data.prompt, scope, data.review_criteria)
                 planned_prompt = timing_prompt(section_prompt(data.prompt, scope), data.duration_budget_seconds, True, data.compose_presentation, data.expected_slide_count, data.exact_duration_seconds, len(data.sections), data.section_slide_counts[section_index] if data.section_slide_counts else None, data.slide_duration_seconds, data.require_picture, data.section_visuals[section_index] if data.section_visuals else "auto")
                 planned_prompt = source_prompt(planned_prompt, register, data.require_source_citations)
                 planned_prompt = criteria_prompt(planned_prompt, data.review_criteria, "0" * 64)
@@ -2705,8 +2729,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             # Preflight every section. Only paired diagnostic excerpts cross scopes, not full drafts.
             combined_consistency = validate_section_consistency(parent) if parent.get('sections') else {}
             feedbacks, section_budgets = [], []
-            note_users = {bot["id"] for bot in bots if automatic_memory(memories, bot, cloud)}
             for section_index, scope in enumerate(parent.get("sections") or [""]):
+                note_users = matching_note_users(memories, bots, cloud, parent["prompt"], scope,
+                                                 parent.get("review_criteria", []))
                 author, reviewer = parent["steps"][section_index * 2:section_index * 2 + 2]
                 if parent.get("sections") and any(step.get("section_id") != f"section-{section_index + 1}" for step in (author, reviewer)):
                     raise HTTPException(409, "Section review history is inconsistent. Start a new mission.")

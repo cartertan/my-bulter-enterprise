@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Unrelated shared notes and long missions — 16 December 2026
+
+- An unrelated shared reference triggered a 2,048-character reservation and blocked a four-agent mission with HTTP 400. New missions and revisions now reserve optional space per section for permitted preferences or keyword matches in the brief, scope or criteria.
+- An isolated app check with a 5,007-character brief and an 11,977-character text attachment returned HTTP 200. All four simulated calls received both source markers, selected no notes and used at most 22,653 characters. Execution completed and acceptance remained unassessed.
+- All 921 tests, three JavaScript checks and the 80-file preflight passed. Matching notes still require space and actual provider token capacity varies.
+
 ### Mixed partial and completed handoffs — 16 December 2026
 
 - Three- and four-agent missions with a large reference could stop before the last reviewer. Planning now counts the incomplete-output warning once and reserves the longer completed status for the other handoffs.

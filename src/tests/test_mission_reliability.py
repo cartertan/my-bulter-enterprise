@@ -222,8 +222,9 @@ def test_large_reference_reaches_every_reviewer(tmp_path: Path, count: int, mixe
         assert result["acceptance_status"] == "not_assessed"
 
 
-def test_long_brief_without_eligible_notes_reaches_all_reviewers(tmp_path: Path) -> None:
-    """Do not reserve optional memory for agents with no permitted automatic notes."""
+@pytest.mark.parametrize("shared", [False, True])
+def test_long_brief_without_matching_notes_reaches_all_reviewers(tmp_path: Path, shared: bool) -> None:
+    """Inaccessible preferences and unrelated shared notes cannot block a review."""
     app = create_app(tmp_path / "budget.sqlite3")
     calls = []
 
@@ -237,9 +238,10 @@ def test_long_brief_without_eligible_notes_reaches_all_reviewers(tmp_path: Path)
 
     with TestClient(app) as client, patch("src.app.generate", stream):
         client.headers["x-bulter-token"] = app.state.csrf
-        bots = [add_bot(client, str(index)) for index in range(4)]
-        client.post("/api/memories", json={"title": "Review", "content": "PRIVATE_MARKER",
-                                           "category": "preference"}).raise_for_status()
+        bots = [add_bot(client, str(index), shared=shared) for index in range(4)]
+        note = ({"title": "Allowance", "content": "PRIVATE_MARKER"} if shared else
+                {"title": "Review", "content": "PRIVATE_MARKER", "category": "preference"})
+        client.post("/api/memories", json=note).raise_for_status()
         app.state.store.put("connector_evidence", {"id": "source", "text": "SOURCE_START" + "x" * 11970 + "SOURCE_END"})
         response = client.post("/api/missions", json={"prompt": "Review " + "y" * 5000 + "BRIEF_END",
             "bulter_ids": [bot["id"] for bot in bots], "evidence_ids": ["source"]})

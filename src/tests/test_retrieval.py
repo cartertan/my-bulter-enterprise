@@ -8,7 +8,7 @@ import json
 import pytest
 from src.app import select_memory, build_context, plan_handoff_budgets, bounded_output, output_budget_prompt
 from src.providers import ProviderError
-from src.app import reference_word_counts
+from src.app import matching_note_users, reference_word_counts
 
 BOT = {"id": "a", "name": "Test", "role": "Review", "instructions": "", "shared_memory": True}
 
@@ -114,6 +114,18 @@ def note(identifier: str, text: str, **extra) -> dict:
     """Create a synthetic approved local memory."""
     return {"id": identifier, "title": identifier, "content": text, "active": True,
             "owner_id": None, "cloud_allowed": False, **extra}
+
+
+def test_section_reserve_matches_automatic_retrieval() -> None:
+    """Scope, criteria and preferences qualify, subject to ownership and egress."""
+    bots = [BOT, {**BOT, "id": "b"}, {**BOT, "id": "c"}]
+    memories = [note("one", "Procurement", owner_id="b"), note("two", "Pricing", owner_id="c"),
+                note("demo", "Review", category="demo"), note("stop", "the")]
+    assert matching_note_users(memories, bots, False, "Review the", "PROCUREMENT", []) == {"b"}
+    assert matching_note_users(memories, bots, False, "Review the", "", ["Check pricing"]) == {"c"}
+    assert matching_note_users(memories, bots, True, "Review", "Procurement", ["Pricing"]) == set()
+    memories.append(note("format", "Short paragraphs", source_path="20 Preferences/style.md"))
+    assert matching_note_users(memories, bots, False, "Review", "", []) == {"b", "c"}
 
 
 def test_optional_note_reserve_depends_on_reviewer_eligibility() -> None:
