@@ -1531,6 +1531,27 @@ def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
     return selected
 
 
+def verified_office_bytes(mission: dict, artifact: dict | None) -> bytes:
+    """Bind the stored review text to the exact Office package before reuse or download."""
+    if (not artifact or artifact.get("mission_id") != mission["id"]
+            or artifact.get("format") not in {"docx", "pptx"}
+            or artifact["format"] != mission.get("artifact_format")):
+        raise ValueError("No matching Office artifact is available.")
+    raw = artifact.get("raw")
+    if not isinstance(raw, str):
+        raise ValueError("Missing Office artifact data.")
+    data = base64.b64decode(raw, validate=True)
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != artifact.get("sha256") or digest != mission.get("artifact_sha256"):
+        raise ValueError("Artifact integrity check failed. Do not use this output.")
+    paragraphs = office_paragraphs(data, "artifact." + artifact["format"],
+                                   include_notes=artifact.get("review_projection_version") == 2)
+    projection = json.dumps({"artifact_sha256": digest, "paragraphs": paragraphs}, ensure_ascii=False)
+    if projection != artifact.get("review_text"):
+        raise ValueError("The reviewed text does not match the retained Office file.")
+    return data
+
+
 def create_app(database: Path | None = None, vault: Path | None = None, credential_backend=None) -> FastAPI:
     """Create an isolated application; tests inject a disposable database."""
     store = Store(database or Path(os.environ.get("BULTER_DATA_DIR", str(ROOT / ".runtime"))) / "bulter.sqlite3")
@@ -1953,18 +1974,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             raise HTTPException(409, "Only a finished attempt with a complete author artifact can be inspected.")
         artifact = store.get("artifact", mission.get("artifact_id", ""))
         try:
-            if (not artifact or artifact.get("mission_id") != identifier
-                    or artifact.get("format") not in {"docx", "pptx"}
-                    or artifact.get("format") != mission.get("artifact_format")):
-                raise ValueError("No matching draft artifact is available.")
-            data = base64.b64decode(artifact["raw"], validate=True)
-            digest = hashlib.sha256(data).hexdigest()
-            if digest != artifact["sha256"] or digest != mission.get("artifact_sha256"):
-                raise ValueError("Draft artifact integrity check failed.")
-            paragraphs = office_paragraphs(data, "artifact." + artifact["format"], include_notes=artifact.get("review_projection_version") == 2)
-            projection = json.dumps({"artifact_sha256": digest, "paragraphs": paragraphs}, ensure_ascii=False)
-            if projection != artifact.get("review_text"):
-                raise ValueError("Draft artifact text does not match its retained projection.")
+            data = await asyncio.to_thread(verified_office_bytes, mission, artifact)
+            digest = mission["artifact_sha256"]
         except (ValueError, KeyError) as exc:
             raise HTTPException(409, "The draft artifact is missing or changed; do not use it for review.") from exc
         suffix = artifact["format"]
@@ -2016,12 +2027,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     "X-Artifact-Purpose": "two-text-reviews-passed; visual-and-user-acceptance-not-assessed"})
             if mission.get("artifact_id"):
                 artifact = store.get("artifact", mission["artifact_id"])
-                if (mission["status"] != "completed" or not artifact or artifact["format"] != format_name
-                        or artifact.get("mission_id") != mission["id"]):
+                if mission["status"] != "completed" or format_name != mission.get("artifact_format"):
                     raise ValueError("A completed review of a matching artifact is required.")
-                data = base64.b64decode(artifact["raw"], validate=True)
-                if hashlib.sha256(data).hexdigest() != mission["artifact_sha256"] or artifact.get("sha256") != mission["artifact_sha256"]:
-                    raise ValueError("Artifact integrity check failed. Do not use this output.")
+                data = await asyncio.to_thread(verified_office_bytes, mission, artifact)
                 # A saved pass alone cannot establish that the retained reviewer output still supports export.
                 steps = mission.get("steps", [])
                 team = mission.get("team", [])
@@ -2687,15 +2695,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
         if parent.get("artifact_id"):
             retained_artifact = store.get("artifact", parent["artifact_id"])
             try:
-                if (not retained_artifact or retained_artifact.get("mission_id") != parent["id"]
-                        or retained_artifact.get("sha256") != parent.get("artifact_sha256")
-                        or hashlib.sha256(base64.b64decode(retained_artifact["raw"], validate=True)).hexdigest() != parent.get("artifact_sha256")):
-                    raise ValueError("Artifact mismatch")
-                # Recompute the projection; do not trust a separately modified review-text field.
-                paragraphs = office_paragraphs(base64.b64decode(retained_artifact["raw"]), "artifact." + retained_artifact["format"], include_notes=retained_artifact.get("review_projection_version") == 2)
-                expected = json.dumps({"artifact_sha256": retained_artifact["sha256"], "paragraphs": paragraphs}, ensure_ascii=False)
-                if expected != retained_artifact["review_text"]:
-                    raise ValueError("Artifact projection mismatch")
+                await asyncio.to_thread(verified_office_bytes, parent, retained_artifact)
             except (ValueError, KeyError) as exc:
                 raise HTTPException(409, "The retained artifact or its review text changed. Start a new mission.") from exc
         if revise:

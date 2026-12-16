@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Matching reviewed text to Office files — 16 December 2026
+
+- Reviewed export, inspection and recovery now extract text from the retained file using the original speaker-note setting and compare it with the review record. Previously, consistent review records could describe text absent from the file.
+- Four Word and PowerPoint template cases reproduced the mismatch. After reopening isolated app databases, valid downloads and inspection returned identical bytes with intact ZIP packages and citation links. Mismatched records returned HTTP 400 on export and 409 on inspection without inference.
+- All 917 tests, three JavaScript checks and the 80-file preflight passed. These checks cover text and package consistency. Visual layout and user acceptance remain open.
+
 ### Reviewed Office export integrity — 16 December 2026
 
 - Reviewed Word and PowerPoint exports now revalidate the retained assessment against the artifact text and check both original agents, completion, revision and stored findings. A cached pass previously allowed export after the raw review was lost.

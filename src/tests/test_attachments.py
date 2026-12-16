@@ -366,6 +366,15 @@ def test_two_agent_office_review_binds_exact_export(tmp_path: Path, monkeypatch,
         app.state.store.put('mission', mission)
         assert len(calls) == 2
         assert client.get(f"/api/missions/{mission['id']}/export/{'docx' if kind == 'pptx' else 'pptx'}").status_code == 400
+        # Review records can agree with each other while describing text absent from the file.
+        stale_text = artifact['review_text'].replace('Reviewed wording', 'Reviewed wording plus absent text')
+        stale_hash = hashlib.sha256(stale_text.encode()).hexdigest()
+        stale_review = {**reviewer, 'output': reviewer['output'].replace(reviewer['review']['draft_hash'], stale_hash),
+                        'review': {**reviewer['review'], 'draft_hash': stale_hash}}
+        app.state.store.put('artifact', {**artifact, 'review_text': stale_text})
+        app.state.store.put('mission', {**mission, 'steps': [author, stale_review]})
+        assert client.get(f"/api/missions/{mission['id']}/export/{kind}").status_code == 400
+        app.state.store.put('mission', mission)
         # Stored content corruption must not silently regenerate or deliver a different revision.
         app.state.store.put('artifact', {**artifact, 'raw': base64.b64encode(b'changed bytes').decode()})
         assert client.get(f"/api/missions/{mission['id']}/export/{kind}").status_code == 400
