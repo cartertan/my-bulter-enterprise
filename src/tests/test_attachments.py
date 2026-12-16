@@ -239,6 +239,47 @@ def test_template_keeps_citation_separate_from_split_marker(kind: str) -> None:
     assert exported.runs[-1].text == " end" and exported.runs[-1].font.bold
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+@pytest.mark.parametrize("new", ["Citation revised end", "Citation added old end", "Citation end"])
+def test_exact_edit_preserves_adjacent_citation_and_style(kind: str, new: str) -> None:
+    """Changing the middle of a paragraph must not move that text into a citation."""
+    source = linked_office(kind, "Citation", "https://example.com/source")
+    document = (Document if kind == "docx" else Presentation)(io.BytesIO(source))
+    paragraph = (document.paragraphs[0] if kind == "docx" else
+                 document.slides[0].shapes[0].text_frame.paragraphs[0])
+    paragraph.add_run().text = " old"
+    tail = paragraph.add_run()
+    tail.text = " end"
+    tail.font.bold = True
+    buffer = io.BytesIO()
+    document.save(buffer)
+    edits = {"replacements": [{"old": "Citation old end", "new": new}]}
+    result = edited_output(buffer.getvalue(), "source." + kind, completed(json.dumps(edits)))
+    if kind == "docx":
+        exported = Document(io.BytesIO(result)).paragraphs[0]
+        assert [link.text for link in exported.hyperlinks] == ["Citation"]
+    else:
+        exported = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
+        assert [run.text for run in exported.runs if run.hyperlink.address] == ["Citation"]
+    assert exported.text == new
+    assert exported.runs[-1].text.endswith("end") and exported.runs[-1].font.bold
+
+
+def test_insert_before_citation_uses_plain_run() -> None:
+    """Inserting at the first linked character must not extend the link."""
+    document = Document(io.BytesIO(linked_office("docx", "Citation", "https://example.com/source")))
+    paragraph = document.paragraphs[0]
+    lead = paragraph.add_run("See ")
+    paragraph.hyperlinks[0]._hyperlink.addprevious(lead._r)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    edits = {"replacements": [{"old": "See Citation", "new": "See also Citation"}]}
+    result = edited_output(buffer.getvalue(), "source.docx", completed(json.dumps(edits)))
+    exported = Document(io.BytesIO(result)).paragraphs[0]
+    assert exported.text == "See also Citation"
+    assert exported.hyperlinks[0].text == "Citation"
+
+
 @pytest.mark.parametrize('target', [
     'http://example.com/citation', 'file:///tmp/example', 'javascript:alert(1)',
     '//example.com/citation', 'https://user:password@example.com',

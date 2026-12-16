@@ -207,6 +207,36 @@ def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False
     return paragraphs
 
 
+def _linked_text(node: ET._Element) -> bool:
+    """Recognize Word hyperlink wrappers and PowerPoint run links."""
+    return (any(ET.QName(parent).localname == "hyperlink" for parent in node.iterancestors())
+            or node.getparent().find(".//{*}hlinkClick") is not None)
+
+
+def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
+    """Keep unchanged prefix and suffix text in their original Office runs."""
+    start = 0
+    while start < min(len(old), len(new)) and old[start] == new[start]:
+        start += 1
+    end, new_end = len(old), len(new)
+    while end > start and new_end > start and old[end - 1] == new[new_end - 1]:
+        end -= 1
+        new_end -= 1
+    offsets = list(accumulate((len(node.text or "") for node in nodes), initial=0))
+    first = bisect_right(offsets, min(start, len(old) - 1)) - 1
+    last = bisect_right(offsets, end - 1) - 1 if end > start else first
+    # At a plain-text/citation boundary, insert into the plain run if possible.
+    if start == end and start == offsets[first] and start:
+        left = bisect_right(offsets, start - 1) - 1
+        if _linked_text(nodes[first]) and not _linked_text(nodes[left]):
+            first = last = left
+    for index in range(first, last + 1):
+        prefix = old[offsets[index]:start] if index == first else ""
+        suffix = old[end:offsets[index + 1]] if index == last else ""
+        nodes[index].text = prefix + (new[start:new_end] if index == first else "") + suffix
+        nodes[index].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+
+
 def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
     """Apply validated exact-text edits to a new package; never invent edit targets."""
     if mission.get("status") != "completed":
@@ -250,15 +280,15 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
             if item.filename == "word/document.xml" or (item.filename.startswith("ppt/slides/slide") and item.filename.endswith(".xml")):
                 root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if item.filename.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"
+                changed = False
                 for paragraph in root.iter(f"{{{ns}}}p"):
                     nodes = list(paragraph.iter(f"{{{ns}}}t"))
                     old = "".join(node.text or "" for node in nodes)
-                    if old in replacements:
-                        nodes[0].text = replacements[old]
-                        nodes[0].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-                        for node in nodes[1:]:
-                            node.text = ""
-                content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                    if old in replacements and old != replacements[old]:
+                        _edit_paragraph_runs(nodes, old, replacements[old])
+                        changed = True
+                if changed:
+                    content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             destination.writestr(item, content)
     return output.getvalue()
 

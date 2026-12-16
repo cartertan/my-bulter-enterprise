@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Citations beside exact paragraph edits — 16 December 2026
+
+- Editing a phrase after a citation moved the entire paragraph into the link. Word and PowerPoint edits now retain unchanged prefixes and suffixes in their original runs. Insertions between a plain run and a linked run use the plain side.
+- Six regression cases reproduced the failure. A seventh covers insertion before a citation. All 932 tests, three JavaScript checks and the 80-file preflight passed.
+- Two isolated app missions with simulated authors and reviewers returned HTTP 200 downloads matching their reviewed hashes. Both retained the citation label and bold ending. Only the document body or first slide XML changed. Acceptance remained unassessed.
+- Replacement text inherits the first changed run's style. Formatting inside a rewritten span and rendered layout remain unverified.
+
 ### Citation links beside template placeholders — 16 December 2026
 
 - In both DOCX and PPTX, a leading citation could incorrectly absorb the entire paragraph when filling a placeholder. Replacement now touches only the marker runs, keeps surrounding formatting and leaves marker-like text in the response literal.
