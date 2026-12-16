@@ -213,15 +213,40 @@ def _linked_text(node: ET._Element) -> bool:
             or node.getparent().find(".//{*}hlinkClick") is not None)
 
 
+def _citation_positions(text: str, labels: list[str]) -> list[int] | None:
+    """Return positions only when the ordered labels have one non-overlapping match."""
+    positions = []
+    cursor = 0
+    for label in labels:
+        position = text.find(label, cursor)
+        if position < 0:
+            return None
+        positions.append(position)
+        cursor = position + len(label)
+    # Earliest and latest placements must agree, including for repeated link text.
+    end = len(text)
+    for label, position in zip(reversed(labels), reversed(positions)):
+        if text.rfind(label, 0, end) != position:
+            return None
+        end = position
+    return positions
+
+
 def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
-    """Keep unique, unchanged citation labels in place when surrounding prose changes."""
+    """Keep unchanged citation labels in order when surrounding prose changes."""
     groups = [(linked, list(group)) for linked, group in groupby(
         (node for node in nodes if node.text), key=_linked_text)]
     if len(groups) < 3:
         _edit_run_span(nodes, old, new)
         return
 
-    # Plan all spans before mutating XML. Never guess where a repeated label belongs.
+    # Plan all spans before mutating XML. Leave each destination on its original run.
+    labels = ["".join(node.text for node in runs) for linked, runs in groups if linked]
+    positions = _citation_positions(new, labels)
+    if positions is None or _citation_positions(old, labels) is None:
+        _edit_run_span(nodes, old, new)
+        return
+    anchors = iter(zip(labels, positions))
     edits = []
     cursor = 0
     plain = []
@@ -229,10 +254,8 @@ def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
         if not linked:
             plain = runs
             continue
-        label = "".join(node.text for node in runs)
-        position = new.find(label)
-        if (position < cursor or position != new.rfind(label) or old.find(label) != old.rfind(label)
-                or (not plain and position != cursor)):
+        label, position = next(anchors)
+        if not plain and position != cursor:
             _edit_run_span(nodes, old, new)
             return
         if plain:

@@ -266,7 +266,8 @@ def test_exact_edit_preserves_adjacent_citation_and_style(kind: str, new: str) -
 
 
 @pytest.mark.parametrize("kind", ["docx", "pptx"])
-def test_edit_both_sides_keeps_interior_citations(kind: str) -> None:
+@pytest.mark.parametrize("second_label", ["Source B", "Source A"])
+def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str) -> None:
     """Rewriting surrounding prose leaves both original labels and destinations intact."""
     targets = ["https://example.com/first", "https://example.com/second"]
     document = (Document if kind == "docx" else Presentation)(
@@ -281,7 +282,7 @@ def test_edit_both_sides_keeps_interior_citations(kind: str) -> None:
         paragraph.add_run(" and ")
         second = deepcopy(first)
         second.set(qn("r:id"), document.part.relate_to(targets[1], RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
-        second.find(".//" + qn("w:t")).text = "Source B"
+        second.find(".//" + qn("w:t")).text = second_label
         paragraph._p.append(second)
     else:
         paragraph = document.slides[0].shapes[0].text_frame.paragraphs[0]
@@ -290,13 +291,13 @@ def test_edit_both_sides_keeps_interior_citations(kind: str) -> None:
         paragraph.runs[0]._r.addprevious(lead._r)
         paragraph.add_run().text = " and "
         second = paragraph.add_run()
-        second.text = "Source B"
+        second.text = second_label
         second.hyperlink.address = targets[1]
     paragraph.add_run().text = " now."
     buffer = io.BytesIO()
     document.save(buffer)
-    new = "Compare Source A with Source B tomorrow."
-    edits = {"replacements": [{"old": "Read Source A and Source B now.", "new": new}]}
+    new = f"Compare Source A with {second_label} tomorrow."
+    edits = {"replacements": [{"old": f"Read Source A and {second_label} now.", "new": new}]}
     result = edited_output(buffer.getvalue(), "source." + kind, completed(json.dumps(edits)))
     if kind == "docx":
         exported = Document(io.BytesIO(result)).paragraphs[0]
@@ -305,7 +306,14 @@ def test_edit_both_sides_keeps_interior_citations(kind: str) -> None:
         exported = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
         links = [(run.text, run.hyperlink.address) for run in exported.runs if run.hyperlink.address]
     assert exported.text == new
-    assert links == [("Source A", targets[0]), ("Source B", targets[1])]
+    assert links == [("Source A", targets[0]), (second_label, targets[1])]
+
+
+@pytest.mark.parametrize("text", ["Ref", "Ref Ref Ref", "ReRef", "RefRefRef"])
+def test_repeated_links_require_unambiguous_positions(text: str) -> None:
+    """Do not assign two distinct URLs to missing or ambiguous labels."""
+    from src.attachments import _citation_positions
+    assert _citation_positions(text, ["Ref", "Ref"]) is None
 
 
 def test_insert_before_citation_uses_plain_run() -> None:

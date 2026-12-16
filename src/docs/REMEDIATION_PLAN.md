@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Repeated citation labels — 17 December 2026
+
+- Two links with identical wording and distinct destinations lost their labels during surrounding edits in both DOCX and PPTX. The app now preserves their original order when forward and backward matching agree on every position.
+- Both regressions failed before the fix. All 940 tests, three JavaScript checks and the 80-file preflight passed. An independent enumeration of 55,080 short text and label combinations agreed with the matching logic.
+- Two isolated app missions with simulated authors and reviewers produced HTTP 200 downloads matching the reviewed hashes. Both reopened files retained the two distinct destinations in order. Only the document body or first slide XML changed.
+- Ambiguous matches still use the earlier paragraph edit behavior. Visual fidelity and user acceptance remain unverified.
+
 ### Citations inside rewritten paragraphs — 17 December 2026
 
 - Editing both sides of an unchanged link could leave its clickable label empty. Exact Word and PowerPoint edits now update the intervening prose separately when citation labels are unique and remain in order.
