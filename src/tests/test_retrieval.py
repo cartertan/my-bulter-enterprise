@@ -94,7 +94,8 @@ def test_required_only_notes_are_counted_once_in_review_budget(team_size: int) -
     bots = [{**BOT, "name": f"Bot {index}"} for index in range(team_size)]
     budgets = plan_handoff_budgets(bots, prompt, [], required)
     reviewer = bots[-1]
-    placeholders = [{"name": bot["name"], "output": "", "status": "partial"} for bot in bots[:-1]]
+    placeholders = [{"name": bot["name"], "output": "", "status": "completed"} for bot in bots[:-1]]
+    placeholders[-1]["status"] = "partial"
     system, messages = build_context(reviewer, required, output_budget_prompt(prompt, 16000), placeholders)
     available = 24000 - len(system) - len(messages[0]["content"])
     assert budgets[0] == min(16000, available // (team_size - 1))

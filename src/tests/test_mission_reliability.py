@@ -186,8 +186,8 @@ def test_handoff_budget_counts_json_escaping(text: str) -> None:
     assert len(json.dumps(text[:len(retained) + 1], ensure_ascii=False)) - 2 > 1234
 
 
-@pytest.mark.parametrize("count", [2, 3, 4])
-def test_large_reference_reaches_every_reviewer(tmp_path: Path, count: int) -> None:
+@pytest.mark.parametrize("count,mixed", [(2, False), (3, False), (4, False), (3, True), (4, True)])
+def test_large_reference_reaches_every_reviewer(tmp_path: Path, count: int, mixed: bool) -> None:
     """A 12k reference and long escaped drafts retain all sources in every call."""
     app = create_app(tmp_path / "test.sqlite3")
     calls = []
@@ -197,6 +197,11 @@ def test_large_reference_reaches_every_reviewer(tmp_path: Path, count: int) -> N
         calls.append(messages[0]["content"])
         assert len(system) + len(messages[0]["content"]) <= 24000
         assert "SOURCE_START" in calls[-1] and "SOURCE_END" in calls[-1]
+        if mixed and len(calls) < count:
+            # Only the first output overruns. Later agents use their entire allowance.
+            allowance = int(calls[-1].split("OUTPUT ALLOWANCE: at most ")[1].split()[0])
+            yield "x" * (allowance + int(len(calls) == 1))
+            return
         yield ('"\\\n' * 10000) if len(calls) < count else "Missing content prevents acceptance."
 
     with TestClient(app) as client, patch("src.app.generate", stream):
@@ -211,7 +216,8 @@ def test_large_reference_reaches_every_reviewer(tmp_path: Path, count: int) -> N
         result = wait_mission(client)
         assert len(calls) == count
         assert result["status"] == "completed_with_issues"
-        assert all(step["status"] == "partial" for step in result["steps"][:-1])
+        expected = ["partial"] + ["completed" if mixed else "partial"] * (count - 2)
+        assert [step["status"] for step in result["steps"][:-1]] == expected
         assert result["steps"][-1]["status"] == "completed"
         assert result["acceptance_status"] == "not_assessed"
 

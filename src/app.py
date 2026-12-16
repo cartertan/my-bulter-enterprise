@@ -1453,11 +1453,14 @@ def plan_handoff_budgets(bots: list[dict], prompt: str, references: list[dict],
     """
     budgets = [16000] * len(bots)
     for index, bot in enumerate(bots):
-        placeholders = [{"name": previous["name"], "output": "", "status": "partial"}
+        placeholders = [{"name": previous["name"], "output": "", "status": "completed"}
                         for previous in bots[:index]]
         # Reserve the longest supported allowance message before allocating draft space.
         stage_prompt = reviewer_prompt if index and reviewer_prompt is not None else prompt
         stage_references = reviewer_references if index and reviewer_references is not None else references
+        # One partial triggers the warning once. Every other status is longest when completed.
+        if placeholders and not any(item.get("status") == "partial" for item in stage_references):
+            placeholders[0]["status"] = "partial"
         system, messages = build_context(bot, required_notes or [], output_budget_prompt(stage_prompt, 16000),
                                          stage_references + placeholders)
         if not index:

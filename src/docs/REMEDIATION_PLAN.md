@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Mixed partial and completed handoffs — 16 December 2026
+
+- Three- and four-agent missions with a large reference could stop before the last reviewer. Planning now counts the incomplete-output warning once and reserves the longer completed status for the other handoffs.
+- Three isolated app runs uploaded a synthetic 11,986-character text attachment and varied which of the first three agents stopped early. With simulated provider streams, both source markers reached every agent and each final request used 23,998 of 24,000 characters.
+- All three missions reported `completed_with_issues` and `not_assessed`. This verifies delivery under the character limit. Provider token limits, review quality and user acceptance remain separate.
+
 ### Matching reviewed text to Office files — 16 December 2026
 
 - Reviewed export, inspection and recovery now extract text from the retained file using the original speaker-note setting and compare it with the review record. Previously, consistent review records could describe text absent from the file.
