@@ -12,6 +12,8 @@ import re
 import sys
 import warnings
 import zipfile
+from bisect import bisect_right
+from itertools import accumulate
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from lxml import etree as ET
@@ -133,21 +135,30 @@ def template_output(data: bytes, filename: str, mission: dict) -> bytes:
             if eligible:
                 root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if suffix == ".docx" else "http://schemas.openxmlformats.org/drawingml/2006/main"
+                changed = False
                 for paragraph in root.iter(f"{{{ns}}}p"):
                     nodes = list(paragraph.iter(f"{{{ns}}}t"))
-                    text = "".join(node.text or "" for node in nodes)
-                    if "{{RESPONSE}}" in text:
-                        count += 1
-                    if not any(key in text for key in replacements):
+                    runs = [node.text or "" for node in nodes]
+                    matches = list(re.finditer(r"\{\{(?:RESPONSE|REQUEST)\}\}", "".join(runs)))
+                    if not matches:
                         continue
-                    for key, value in replacements.items():
-                        text = text.replace(key, value)
-                    if nodes:
-                        nodes[0].text = text
-                        nodes[0].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-                        for node in nodes[1:]:
-                            node.text = ""
-                content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                    changed = True
+                    offsets = list(accumulate(map(len, runs), initial=0))
+                    # Work backwards so offsets stay valid and inserted text is never reinterpreted.
+                    for match in reversed(matches):
+                        key = match.group()
+                        count += int(key == "{{RESPONSE}}")
+                        first = bisect_right(offsets, match.start()) - 1
+                        last = bisect_right(offsets, match.end() - 1) - 1
+                        for index in range(first, last + 1):
+                            node = nodes[index]
+                            value = node.text or ""
+                            prefix = value[:match.start() - offsets[index]] if index == first else ""
+                            suffix_text = value[match.end() - offsets[index]:] if index == last else ""
+                            node.text = prefix + (replacements[key] if index == first else "") + suffix_text
+                            node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                if changed:
+                    content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             destination.writestr(item, content)
     if not count:
         raise ValueError("Add {{RESPONSE}} to a paragraph or slide text box in the template first.")

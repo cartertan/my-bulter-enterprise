@@ -212,6 +212,33 @@ def test_https_citations_preserve_relationship_and_unchanged_parts(kind: str, op
     (Document if kind == 'docx' else Presentation)(io.BytesIO(result))
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+def test_template_keeps_citation_separate_from_split_marker(kind: str) -> None:
+    """A preceding link must not absorb generated text or formatting from later runs."""
+    source = linked_office(kind, "Citation", "https://example.com/source")
+    if kind == "docx":
+        document = Document(io.BytesIO(source))
+        paragraph = document.paragraphs[0]
+    else:
+        document = Presentation(io.BytesIO(source))
+        paragraph = document.slides[0].shapes[0].text_frame.paragraphs[0]
+    for value in (" — {{RES", "PONSE}} / {{REQUEST}}", " end"):
+        run = paragraph.add_run()
+        run.text = value
+    run.font.bold = True
+    buffer = io.BytesIO()
+    document.save(buffer)
+    result = template_output(buffer.getvalue(), "source." + kind, completed("Literal {{REQUEST}}"))
+    if kind == "docx":
+        exported = Document(io.BytesIO(result)).paragraphs[0]
+        assert [link.text for link in exported.hyperlinks] == ["Citation"]
+    else:
+        exported = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
+        assert [run.hyperlink.address for run in exported.runs] == ["https://example.com/source", None, None, None]
+    assert exported.text == "Citation — Literal {{REQUEST}} / Synthetic request end"
+    assert exported.runs[-1].text == " end" and exported.runs[-1].font.bold
+
+
 @pytest.mark.parametrize('target', [
     'http://example.com/citation', 'file:///tmp/example', 'javascript:alert(1)',
     '//example.com/citation', 'https://user:password@example.com',

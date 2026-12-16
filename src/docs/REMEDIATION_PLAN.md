@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Citation links beside template placeholders — 16 December 2026
+
+- In both DOCX and PPTX, a leading citation could incorrectly absorb the entire paragraph when filling a placeholder. Replacement now touches only the marker runs, keeps surrounding formatting and leaves marker-like text in the response literal.
+- Isolated upload, mission and download checks with simulated output returned HTTP 200 for both formats. Reopening each file confirmed that only the citation was linked. Only the document body or first slide XML changed in each package.
+- These checks cover placeholder exports. Exact-paragraph editing, rendered layout and user acceptance are separate.
+
 ### Short preferences in long missions — 16 December 2026
 
 - A single short preference could still trigger HTTP 400 because planning reserved the full 2,048 characters. New missions and revisions now measure matching optional notes including JSON escaping and separators, up to the existing cap. Required notes still count in full.
