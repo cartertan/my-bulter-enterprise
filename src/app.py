@@ -2408,10 +2408,21 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                         step['revision_change_check'] = revision_change_check(
                             feedback['draft'], step['output'], step['status'] == 'completed')
                     handoff_output = step["output"]
+                    office_edit = mission.get("attachment_mode") in {"reuse_design", "edit"}
+                    if bot_index == 0 and step["status"] == "completed" and office_edit:
+                        # Solo edits also need an exportable proposal before reporting success.
+                        template = store.get("attachment", mission["template_id"])
+                        try:
+                            artifact_bytes = await asyncio.to_thread(
+                                edited_output, base64.b64decode(template["raw"]), template["filename"],
+                                {"status": "completed", "steps": [step]})
+                        except ValueError as exc:
+                            step["status"] = "failed"
+                            raise ProviderError(str(exc)) from exc
                     # Opt-in partial review covers retained text only, even if it parses as a complete outline.
                     if bot_index == 0 and step["status"] == "completed" and (
                         mission.get("compose_presentation")
-                        or (len(bots) == 2 and mission.get("attachment_mode") in {"reuse_design", "edit"})
+                        or (len(bots) == 2 and office_edit)
                     ):
                         try:
                             if mission.get("compose_presentation"):
@@ -2428,9 +2439,6 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                                 artifact_bytes = compose_presentation(outline.model_dump(), mission.get("source_register", []), template_bytes, image_assets)
                                 filename, source_revision = "presentation.pptx", revision_hash(mission["source_revisions"])
                             else:
-                                template = store.get("attachment", mission["template_id"])
-                                artifact_bytes = edited_output(base64.b64decode(template["raw"]), template["filename"],
-                                    {"status": "completed", "steps": [step]})
                                 filename = template["filename"]
                                 source_revision = mission["source_revisions"]["attachment"][template["id"]]
                             paragraphs = office_paragraphs(artifact_bytes, filename, include_notes=True)

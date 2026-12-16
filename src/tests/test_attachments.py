@@ -1222,8 +1222,10 @@ def test_ambiguous_or_extra_edit_json_is_rejected(kind: str, proposal: str) -> N
 
 
 @pytest.mark.parametrize('kind', ['docx', 'pptx'])
-def test_ambiguous_edit_stops_before_peer_review(tmp_path: Path, monkeypatch, kind: str) -> None:
-    """An ambiguous author proposal cannot create an artifact or proceed to the reviewer."""
+@pytest.mark.parametrize("mode,review", [("edit", True), ("edit", False), ("reuse_design", False)])
+def test_ambiguous_edit_stops_before_completion(
+        tmp_path: Path, monkeypatch, kind: str, mode: str, review: bool) -> None:
+    """An ambiguous proposal cannot complete a solo mission or proceed to review."""
     from src.tests.test_app import add_bot, wait_mission
     app = create_app(tmp_path / 'ambiguous-edit.sqlite3')
     calls = []
@@ -1237,16 +1239,21 @@ def test_ambiguous_edit_stops_before_peer_review(tmp_path: Path, monkeypatch, ki
     original = office(kind, 'Original example')
     with TestClient(app) as client:
         client.headers['x-bulter-token'] = app.state.csrf
-        bots = [add_bot(client, 'Author'), add_bot(client, 'Reviewer')]
+        bots = [add_bot(client, 'Author')]
+        if review:
+            bots.append(add_bot(client, 'Reviewer'))
         upload = client.post('/api/attachments?filename=source.' + kind, content=original).json()
         response = client.post('/api/missions', json={'prompt': 'Edit this source',
             'bulter_ids': [bot['id'] for bot in bots], 'attachment_ids': [upload['id']],
-            'template_id': upload['id'], 'attachment_mode': 'edit', 'review_criteria': ['Preserve meaning']})
+            'template_id': upload['id'], 'attachment_mode': mode,
+            'review_criteria': ['Preserve meaning'] if review else []})
         assert response.status_code == 200
         mission = wait_mission(client)
         assert len(calls) == 1 and mission['status'] == 'failed'
         assert mission['steps'][0]['status'] == 'failed'
         assert 'invalid or ambiguous' in mission['error']
+        assert 'first' in mission['steps'][0]['output']
+        assert client.get(f"/api/missions/{mission['id']}/export/{kind}?use_template=true").status_code == 400
         assert not mission.get('artifact_id')
         assert mission['acceptance_status'] == 'not_assessed'
         assert client.get(f"/api/missions/{mission['id']}/export/{kind}").status_code == 400

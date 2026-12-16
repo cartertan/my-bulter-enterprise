@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Single-agent Office export readiness — 17 December 2026
+
+- A malformed single-agent proposal could show as completed until download failed. Edit and design reuse missions now build the Office file before reporting success. Invalid proposals remain available for inspection. Solo downloads still regenerate the file and carry no peer review.
+- Four duplicate-key regression cases failed before the fix. All 944 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- Eight isolated app runs used simulated responses across Word and PowerPoint in both modes. Four missing-target proposals failed and returned HTTP 400 on download. Four valid downloads returned HTTP 200 and reopened with the replacement and original citation destination intact. Acceptance remained unassessed. Model quality and rendered layout were not tested.
+
 ### Repeated citation labels — 17 December 2026
 
 - Two links with identical wording and distinct destinations lost their labels during surrounding edits in both DOCX and PPTX. The app now preserves their original order when forward and backward matching agree on every position.
