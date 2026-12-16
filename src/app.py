@@ -1444,11 +1444,11 @@ def automatic_memory(memories: list[dict], bot: dict, cloud: bool) -> list[dict]
 def plan_handoff_budgets(bots: list[dict], prompt: str, references: list[dict],
                          required_notes: list[dict] | None = None, reviewer_prompt: str | None = None,
                          reviewer_references: list[dict] | None = None,
-                         *, automatic_note_users: set[str] | None = None) -> list[int]:
+                         *, note_reserves: dict[str, int] | None = None) -> list[int]:
     """Reserve serialized draft space for every later reviewer before inference.
 
-    This is a character guard, not a provider token estimate. Reserve 2,048
-    characters when automatic notes are possible or eligibility is unknown. Required notes are already
+    This is a character guard, not a provider token estimate. Reserve up to 2,048
+    characters for optional notes, using the full reserve when unknown. Required notes are already
     counted in full and exclude optional notes; never remove evidence to fit drafts.
     """
     budgets = [16000] * len(bots)
@@ -1466,8 +1466,9 @@ def plan_handoff_budgets(bots: list[dict], prompt: str, references: list[dict],
         if not index:
             continue
         # Required-only selection cannot add notes later, so do not charge it twice.
-        may_use_notes = automatic_note_users is None or bot["id"] in automatic_note_users
-        note_reserve = 2048 if may_use_notes and not required_notes else 0
+        note_reserve = 2048 if note_reserves is None else note_reserves.get(bot["id"], 0)
+        if required_notes:
+            note_reserve = 0
         available = 24000 - len(system) - len(messages[0]["content"]) - note_reserve
         allocation = available // index
         if allocation < 1024:
@@ -1508,13 +1509,23 @@ def preference_note(note: dict) -> bool:
     return note.get("category") == "preference" or note.get("source_path", "").startswith("20 Preferences/")
 
 
-def matching_note_users(memories: list[dict], bots: list[dict], cloud: bool,
-                        prompt: str, scope: str, criteria: list[str]) -> set[str]:
-    """Reserve optional space only for reviewers with a candidate in this section."""
+def matching_note_reserves(memories: list[dict], bots: list[dict], cloud: bool,
+                           prompt: str, scope: str, criteria: list[str]) -> dict[str, int]:
+    """Measure optional notes as serialized in build_context, up to the existing cap."""
     terms = memory_terms("\n".join([prompt, scope, *criteria]))
-    return {bot["id"] for bot in bots[1:] if any(
-        preference_note(note) or not terms.isdisjoint(note_words(note))
-        for note in automatic_memory(memories, bot, cloud))}
+    reserves = {}
+    for bot in bots[1:]:
+        size = 0
+        for note in automatic_memory(memories, bot, cloud):
+            if not preference_note(note) and terms.isdisjoint(note_words(note)):
+                continue
+            # Empty list brackets are already counted. Each additional note adds one comma.
+            size += len(json.dumps(note, ensure_ascii=False, separators=(",", ":"))) + int(size > 0)
+            if size >= 2048:
+                break
+        if size:
+            reserves[bot["id"]] = min(size, 2048)
+    return reserves
 
 
 def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
@@ -2606,7 +2617,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             required_notes = [m for m in memories if m["id"] in data.required_memory_ids]
             section_budgets = []
             for section_index, scope in enumerate(data.sections or [""]):
-                note_users = matching_note_users(memories, bots, cloud, data.prompt, scope, data.review_criteria)
+                reserves = matching_note_reserves(memories, bots, cloud, data.prompt, scope, data.review_criteria)
                 planned_prompt = timing_prompt(section_prompt(data.prompt, scope), data.duration_budget_seconds, True, data.compose_presentation, data.expected_slide_count, data.exact_duration_seconds, len(data.sections), data.section_slide_counts[section_index] if data.section_slide_counts else None, data.slide_duration_seconds, data.require_picture, data.section_visuals[section_index] if data.section_visuals else "auto")
                 planned_prompt = source_prompt(planned_prompt, register, data.require_source_citations)
                 planned_prompt = criteria_prompt(planned_prompt, data.review_criteria, "0" * 64)
@@ -2620,7 +2631,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     if data.sections:
                         planned_prompt += "x" * 1024  # Reserve deterministic layout findings for reviewers.
                 section_budgets.append(plan_handoff_budgets(
-                    bots, planned_prompt, initial, required_notes, automatic_note_users=note_users))
+                    bots, planned_prompt, initial, required_notes, note_reserves=reserves))
             handoff_budgets = section_budgets[0]
         except ProviderError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -2730,8 +2741,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             combined_consistency = validate_section_consistency(parent) if parent.get('sections') else {}
             feedbacks, section_budgets = [], []
             for section_index, scope in enumerate(parent.get("sections") or [""]):
-                note_users = matching_note_users(memories, bots, cloud, parent["prompt"], scope,
-                                                 parent.get("review_criteria", []))
+                reserves = matching_note_reserves(memories, bots, cloud, parent["prompt"], scope,
+                                                  parent.get("review_criteria", []))
                 author, reviewer = parent["steps"][section_index * 2:section_index * 2 + 2]
                 if parent.get("sections") and any(step.get("section_id") != f"section-{section_index + 1}" for step in (author, reviewer)):
                     raise HTTPException(409, "Section review history is inconsistent. Start a new mission.")
@@ -2796,7 +2807,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     reviewer_references = references[:-1] + [reviewer_revision_context(feedback)]
                     section_budgets.append(plan_handoff_budgets(
                         bots, prompt, references, required_notes, reviewer_prompt, reviewer_references,
-                        automatic_note_users=note_users))
+                        note_reserves=reserves))
                 except ProviderError as exc:
                     raise HTTPException(400, "The complete revision feedback does not fit. Start a smaller-scoped mission; no content was omitted.") from exc
                 feedbacks.append(feedback)

@@ -222,9 +222,10 @@ def test_large_reference_reaches_every_reviewer(tmp_path: Path, count: int, mixe
         assert result["acceptance_status"] == "not_assessed"
 
 
-@pytest.mark.parametrize("shared", [False, True])
-def test_long_brief_without_matching_notes_reaches_all_reviewers(tmp_path: Path, shared: bool) -> None:
-    """Inaccessible preferences and unrelated shared notes cannot block a review."""
+@pytest.mark.parametrize("shared,preference", [(False, False), (True, False), (True, True)])
+def test_long_brief_with_optional_notes_reaches_all_reviewers(
+        tmp_path: Path, shared: bool, preference: bool) -> None:
+    """Keep a short shared preference without charging for absent or unrelated notes."""
     app = create_app(tmp_path / "budget.sqlite3")
     calls = []
 
@@ -234,7 +235,9 @@ def test_long_brief_without_matching_notes_reaches_all_reviewers(tmp_path: Path,
         calls.append(len(system) + len(content))
         assert "SOURCE_START" in content and "SOURCE_END" in content
         assert "BRIEF_END" in content and "PRIVATE_MARKER" not in content
-        yield "x" * 1024
+        assert ("USE_SHORT_PARAGRAPHS" in content) == preference
+        allowance = int(content.split("OUTPUT ALLOWANCE: at most ")[1].split()[0])
+        yield "x" * allowance
 
     with TestClient(app) as client, patch("src.app.generate", stream):
         client.headers["x-bulter-token"] = app.state.csrf
@@ -242,6 +245,9 @@ def test_long_brief_without_matching_notes_reaches_all_reviewers(tmp_path: Path,
         note = ({"title": "Allowance", "content": "PRIVATE_MARKER"} if shared else
                 {"title": "Review", "content": "PRIVATE_MARKER", "category": "preference"})
         client.post("/api/memories", json=note).raise_for_status()
+        if preference:
+            client.post("/api/memories", json={"title": "Format", "category": "preference",
+                                               "content": "USE_SHORT_PARAGRAPHS"}).raise_for_status()
         app.state.store.put("connector_evidence", {"id": "source", "text": "SOURCE_START" + "x" * 11970 + "SOURCE_END"})
         response = client.post("/api/missions", json={"prompt": "Review " + "y" * 5000 + "BRIEF_END",
             "bulter_ids": [bot["id"] for bot in bots], "evidence_ids": ["source"]})
@@ -249,7 +255,7 @@ def test_long_brief_without_matching_notes_reaches_all_reviewers(tmp_path: Path,
         result = wait_mission(client)
         assert result["status"] == "completed" and result["acceptance_status"] == "not_assessed"
         assert len(calls) == 4 and max(calls) <= 24000
-        assert all(not step["memory_ids"] for step in result["steps"])
+        assert all(len(step["memory_ids"]) == int(preference) for step in result["steps"])
 
 
 def test_review_space_rejected_before_inference(tmp_path: Path) -> None:

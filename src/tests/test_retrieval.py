@@ -8,7 +8,7 @@ import json
 import pytest
 from src.app import select_memory, build_context, plan_handoff_budgets, bounded_output, output_budget_prompt
 from src.providers import ProviderError
-from src.app import matching_note_users, reference_word_counts
+from src.app import matching_note_reserves, reference_word_counts
 
 BOT = {"id": "a", "name": "Test", "role": "Review", "instructions": "", "shared_memory": True}
 
@@ -121,11 +121,23 @@ def test_section_reserve_matches_automatic_retrieval() -> None:
     bots = [BOT, {**BOT, "id": "b"}, {**BOT, "id": "c"}]
     memories = [note("one", "Procurement", owner_id="b"), note("two", "Pricing", owner_id="c"),
                 note("demo", "Review", category="demo"), note("stop", "the")]
-    assert matching_note_users(memories, bots, False, "Review the", "PROCUREMENT", []) == {"b"}
-    assert matching_note_users(memories, bots, False, "Review the", "", ["Check pricing"]) == {"c"}
-    assert matching_note_users(memories, bots, True, "Review", "Procurement", ["Pricing"]) == set()
+    assert matching_note_reserves(memories, bots, False, "Review the", "PROCUREMENT", []).keys() == {"b"}
+    assert matching_note_reserves(memories, bots, False, "Review the", "", ["Check pricing"]).keys() == {"c"}
+    assert matching_note_reserves(memories, bots, True, "Review", "Procurement", ["Pricing"]) == {}
     memories.append(note("format", "Short paragraphs", source_path="20 Preferences/style.md"))
-    assert matching_note_users(memories, bots, False, "Review", "", []) == {"b", "c"}
+    assert matching_note_reserves(memories, bots, False, "Review", "", []).keys() == {"b", "c"}
+
+
+def test_note_reserve_matches_actual_context_growth() -> None:
+    """Count escaping, Unicode and separators without charging for empty brackets."""
+    notes = [note("one", 'Review "α"\nline'), note("two", "Review \\ details")]
+    bots = [BOT, {**BOT, "id": "b"}]
+    reserves = matching_note_reserves(notes, bots, False, "Review", "", [])
+    _, empty = build_context(bots[1], [], "Review", [])
+    _, full = build_context(bots[1], notes, "Review", [])
+    assert reserves == {"b": len(full[0]["content"]) - len(empty[0]["content"])}
+    notes.append(note("long", "Review " * 400))
+    assert matching_note_reserves(notes, bots, False, "Review", "", []) == {"b": 2048}
 
 
 def test_optional_note_reserve_depends_on_reviewer_eligibility() -> None:
@@ -133,9 +145,9 @@ def test_optional_note_reserve_depends_on_reviewer_eligibility() -> None:
     bots = [BOT, {**BOT, "id": "reviewer"}]
     prompt = "x" * 12000
     conservative = plan_handoff_budgets(bots, prompt, [])
-    assert plan_handoff_budgets(bots, prompt, [], automatic_note_users={"reviewer"}) == conservative
-    for users in (set(), {"a"}):
-        budgets = plan_handoff_budgets(bots, prompt, [], automatic_note_users=users)
+    assert plan_handoff_budgets(bots, prompt, [], note_reserves={"reviewer": 2048}) == conservative
+    for reserves in ({}, {"a": 2048}):
+        budgets = plan_handoff_budgets(bots, prompt, [], note_reserves=reserves)
         assert budgets == [conservative[0] + 2048, 16000]
 
 

@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Short preferences in long missions — 16 December 2026
+
+- A single short preference could still trigger HTTP 400 because planning reserved the full 2,048 characters. New missions and revisions now measure matching optional notes including JSON escaping and separators, up to the existing cap. Required notes still count in full.
+- A synthetic app run with two shared preferences, an 11,977-character attachment and a 5,007-character brief reached all four simulated agents at full output allowance. Every call contained both preferences and source markers. The largest request used 23,854 characters.
+- All 923 tests, three JavaScript checks and the 80-file preflight passed. Execution completed with acceptance unassessed. Optional notes beyond the reserve still depend on available space.
+
 ### Unrelated shared notes and long missions — 16 December 2026
 
 - An unrelated shared reference triggered a 2,048-character reservation and blocked a four-agent mission with HTTP 400. New missions and revisions now reserve optional space per section for permitted preferences or keyword matches in the brief, scope or criteria.
