@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Two-agent Office review capacity — 17 December 2026
+
+- A long brief with 11,500 characters of connector evidence was rejected before either agent ran. Office preflight now counts the author's edit instructions and the reviewer's assessment instructions separately for new missions and revisions.
+- Four Word and PowerPoint edit and design reuse regressions failed before the fix. All 952 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- Isolated app checks with simulated agents used 21,272 characters for the author and 22,471 for the reviewer in each format. Both downloads matched the reviewed hashes and retained the citation. Increasing evidence to 13,000 characters still triggered HTTP 400 before inference. Live provider capacity, layout and user acceptance remain unverified.
+
 ### Office instructions and the context limit — 17 December 2026
 
 - A single-agent Word edit sent 24,426 characters through a simulated provider because the app appended editing instructions after checking the 24,000-character limit. Solo preflight now accounts for those instructions. Author note selection and the final check include them in edit and design reuse modes.

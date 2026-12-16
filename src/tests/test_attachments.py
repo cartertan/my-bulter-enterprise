@@ -419,8 +419,9 @@ def test_root_relative_internal_relationship_remains_supported() -> None:
 
 @pytest.mark.parametrize('kind', ['docx', 'pptx'])
 @pytest.mark.parametrize('mode', ['edit', 'reuse_design'])
-@pytest.mark.parametrize('verdict', ['pass', 'fail'])
-def test_two_agent_office_review_binds_exact_export(tmp_path: Path, monkeypatch, kind: str, mode: str, verdict: str) -> None:
+@pytest.mark.parametrize('verdict,long_brief', [('pass', False), ('fail', False), ('pass', True)])
+def test_two_agent_office_review_binds_exact_export(
+        tmp_path: Path, monkeypatch, kind: str, mode: str, verdict: str, long_brief: bool) -> None:
     """The reviewer inspects actual edited text and export returns the hashed bytes."""
     import hashlib
     from src.tests.test_app import add_bot, wait_mission
@@ -429,6 +430,10 @@ def test_two_agent_office_review_binds_exact_export(tmp_path: Path, monkeypatch,
     async def stream(provider, model, system, messages, **kwargs):
         """Return grounded edits, then review the artifact's exact text projection."""
         calls.append(messages[0]['content'])
+        assert len(system) + len(calls[-1]) <= 24000
+        if long_brief:
+            assert 'BRIEF_END' in calls[-1] and 'SOURCE_END' in calls[-1]
+            assert ('Review the resulting Office artifact text' in calls[-1]) == (len(calls) == 2)
         if len(calls) == 1:
             yield json.dumps({'replacements': [{'old': 'Original wording', 'new': 'Reviewed wording'}]})
         else:
@@ -449,7 +454,12 @@ def test_two_agent_office_review_binds_exact_export(tmp_path: Path, monkeypatch,
         bots = [add_bot(client, 'Author'), add_bot(client, 'Reviewer')]
         source = linked_office(kind, 'Original wording', 'https://example.com/citation')
         attachment = client.post('/api/attachments?filename=source.' + kind, content=source).json()
-        response = client.post('/api/missions', json={'prompt': 'Replace the original wording', 'bulter_ids': [b['id'] for b in bots],
+        prompt = 'Replace the original wording'
+        if long_brief:
+            prompt += 'y' * 5950 + 'BRIEF_END'
+            app.state.store.put('connector_evidence', {'id': 'source', 'text': 'x' * 11500 + 'SOURCE_END'})
+        response = client.post('/api/missions', json={'prompt': prompt, 'bulter_ids': [b['id'] for b in bots],
+            'evidence_ids': ['source'] if long_brief else [],
             'attachment_ids': [attachment['id']], 'template_id': attachment['id'], 'attachment_mode': mode,
             'review_criteria': ['Contains reviewed wording']})
         assert response.status_code == 200, response.text

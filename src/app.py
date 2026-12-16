@@ -1361,6 +1361,13 @@ def reference_word_counts(handoffs: list[dict]) -> list[dict]:
     return counts
 
 
+OFFICE_REVIEW_GUIDANCE = (
+    "\nReview the resulting Office artifact text (including speaker notes when present), "
+    "not the proposed edit JSON. Package integrity is checked, but rendered layout has not "
+    "been inspected. Do not claim visual acceptance."
+)
+
+
 def office_author_guidance(mode: str | None) -> str:
     """Supply the same Office instructions for preflight and generation."""
     if mode not in {"edit", "reuse_design"}:
@@ -2316,7 +2323,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     if author and mission.get("artifact_id"):
                         artifact = store.get("artifact", mission["artifact_id"])
                         author = {**author, "output": artifact["review_text"]}
-                        prompt += "\nReview the resulting Office artifact text (including speaker notes when present), not the proposed edit JSON. Package integrity is checked, but rendered layout has not been inspected. Do not claim visual acceptance."
+                        prompt += OFFICE_REVIEW_GUIDANCE
                     prompt = timing_prompt(prompt, mission.get("duration_budget_seconds"), bot_index == 0, mission.get("compose_presentation", False), mission.get("expected_slide_count"), mission.get("exact_duration_seconds"), len(mission.get("sections", [])), section_slide_target(mission, section_index), mission.get("slide_duration_seconds"), mission.get("require_picture", False), section_visual(mission, section_index))
                     if mission.get("compose_presentation") and bot_index == 0:
                         prompt += '\nInclude flow_steps:["Step one","Step two"] on at least one slide for an editable diagram. Use 2–5 labels of at most 50 characters. Titles <=90 characters; body <=420 characters on flow slides, <=700 otherwise. Use the composition layout; an uploaded template supplies theme and masters, not sample content.'
@@ -2642,12 +2649,16 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 reserves = matching_note_reserves(memories, bots, cloud, data.prompt, scope, data.review_criteria)
                 planned_prompt = timing_prompt(section_prompt(data.prompt, scope), data.duration_budget_seconds, True, data.compose_presentation, data.expected_slide_count, data.exact_duration_seconds, len(data.sections), data.section_slide_counts[section_index] if data.section_slide_counts else None, data.slide_duration_seconds, data.require_picture, data.section_visuals[section_index] if data.section_visuals else "auto")
                 planned_prompt = source_prompt(planned_prompt, register, data.require_source_citations)
-                planned_prompt = criteria_prompt(planned_prompt, data.review_criteria, "0" * 64)
-                if data.attachment_mode in {"reuse_design", "edit"} and len(bots) == 2:
-                    planned_prompt += "x" * 1024  # Reserve Office editing/review guidance added at execution.
-                elif len(bots) == 1:
-                    # The character guard sums prompt and system lengths.
+                reviewer_prompt = None
+                if data.attachment_mode in {"reuse_design", "edit"}:
+                    # Count each role's own instructions. Only the reviewer receives the JSON schema.
+                    if len(bots) == 2:
+                        reviewer_prompt = criteria_prompt(
+                            planned_prompt + OFFICE_REVIEW_GUIDANCE, data.review_criteria, "0" * 64)
+                    planned_prompt = criteria_prompt(planned_prompt, data.review_criteria)
                     planned_prompt += office_author_guidance(data.attachment_mode)
+                else:
+                    planned_prompt = criteria_prompt(planned_prompt, data.review_criteria, "0" * 64)
                 if data.compose_presentation:
                     planned_prompt += "x" * 1024  # Reserve diagram authoring and artifact-review guidance.
                 # Reserve more than the bounded timing report and its heading before inference.
@@ -2656,7 +2667,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     if data.sections:
                         planned_prompt += "x" * 1024  # Reserve deterministic layout findings for reviewers.
                 section_budgets.append(plan_handoff_budgets(
-                    bots, planned_prompt, initial, required_notes, note_reserves=reserves))
+                    bots, planned_prompt, initial, required_notes, reviewer_prompt=reviewer_prompt,
+                    note_reserves=reserves))
             handoff_budgets = section_budgets[0]
         except ProviderError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -2804,13 +2816,13 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 prompt = section_prompt(parent["prompt"], scope) + revision_instruction(feedback)
                 prompt = timing_prompt(prompt, parent.get("duration_budget_seconds"), True, parent.get("compose_presentation", False), parent.get("expected_slide_count"), parent.get("exact_duration_seconds"), len(parent.get("sections", [])), section_slide_target(parent, section_index), parent.get("slide_duration_seconds"), parent.get("require_picture", False), section_visual(parent, section_index))
                 prompt = source_prompt(prompt, parent.get("source_register", []), parent.get("require_source_citations", False))
-                prompt = criteria_prompt(prompt, parent["review_criteria"], "0" * 64)
+                prompt = criteria_prompt(prompt, parent["review_criteria"], None if office_review else "0" * 64)
                 if parent.get("duration_budget_seconds") is not None:
                     prompt += "x" * 1024
                     if parent.get("sections"):
                         prompt += "x" * 1024
                 if office_review:
-                    prompt += "x" * 1024
+                    prompt += office_author_guidance(parent["attachment_mode"])
                 if parent.get("compose_presentation"):
                     prompt += "x" * 1024
                 required_notes = [m for m in memories if m["id"] in parent.get("required_memory_ids", [])]
@@ -2823,11 +2835,13 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     len(parent.get('sections', [])), section_slide_target(parent, section_index),
                     parent.get('slide_duration_seconds'), parent.get('require_picture', False), section_visual(parent, section_index))
                 reviewer_prompt = source_prompt(reviewer_prompt, parent.get('source_register', []), parent.get('require_source_citations', False))
+                if office_review:
+                    reviewer_prompt += OFFICE_REVIEW_GUIDANCE
                 reviewer_prompt = criteria_prompt(reviewer_prompt, parent['review_criteria'], '0' * 64)
                 # Preserve the existing conservative reserves for app checks.
                 reviewer_prompt += 'x' * (1024 * (int(parent.get('duration_budget_seconds') is not None)
                     + int(bool(parent.get('sections')) and parent.get('duration_budget_seconds') is not None)
-                    + int(bool(office_review)) + int(bool(parent.get('compose_presentation')))))
+                    + int(bool(parent.get('compose_presentation')))))
                 try:
                     reviewer_references = references[:-1] + [reviewer_revision_context(feedback)]
                     section_budgets.append(plan_handoff_budgets(
