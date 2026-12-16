@@ -349,6 +349,22 @@ def test_two_agent_office_review_binds_exact_export(tmp_path: Path, monkeypatch,
         assert hashlib.sha256(exported.content).hexdigest() == mission['artifact_sha256']
         assert exported.content == base64.b64decode(artifact['raw'])
         assert office_paragraphs(exported.content, 'output.' + kind) == ['Reviewed wording']
+        # A cached pass cannot substitute for the retained assessment or the original team.
+        author, reviewer = mission['steps']
+        changed = json.loads(reviewer['output'])
+        changed['criteria'][0]['reason'] = 'Changed after review'
+        for steps in ([author, {**reviewer, 'output': '{}'}],
+                      [author, {**reviewer, 'output': json.dumps(changed)}],
+                      [{**author, 'draft_revision': 99}, reviewer],
+                      [author, {**reviewer, 'bulter_id': author['bulter_id']}],
+                      [{**author, 'status': 'partial'}, reviewer],
+                      [author, {**reviewer, 'status': 'failed'}],
+                      [reviewer]):
+            app.state.store.put('mission', {**mission, 'steps': steps})
+            rejected = client.get(f"/api/missions/{mission['id']}/export/{kind}?use_template=true")
+            assert rejected.status_code == 400
+        app.state.store.put('mission', mission)
+        assert len(calls) == 2
         assert client.get(f"/api/missions/{mission['id']}/export/{'docx' if kind == 'pptx' else 'pptx'}").status_code == 400
         # Stored content corruption must not silently regenerate or deliver a different revision.
         app.state.store.put('artifact', {**artifact, 'raw': base64.b64encode(b'changed bytes').decode()})

@@ -2022,10 +2022,28 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 data = base64.b64decode(artifact["raw"], validate=True)
                 if hashlib.sha256(data).hexdigest() != mission["artifact_sha256"] or artifact.get("sha256") != mission["artifact_sha256"]:
                     raise ValueError("Artifact integrity check failed. Do not use this output.")
-                review = mission["steps"][-1].get("review", {})
-                if (review.get("artifact_sha256") != mission["artifact_sha256"] or review.get("state") != "criteria_pass"
-                        or review.get("draft_hash") != draft_hash(artifact["review_text"])):
+                # A saved pass alone cannot establish that the retained reviewer output still supports export.
+                steps = mission.get("steps", [])
+                team = mission.get("team", [])
+                if (len(steps) != 2 or len(team) != 2 or team[0].get("id") == team[1].get("id")
+                        or any(not bot.get("id") or step.get("bulter_id") != bot["id"]
+                               or step.get("status") != "completed" for bot, step in zip(team, steps))):
+                    raise ValueError("Both original Bulters must complete their own steps before Office export.")
+                author, reviewer = steps
+                review = reviewer.get("review") or {}
+                if (not author.get("section_id") or not author.get("draft_revision")
+                        or author["section_id"] != review.get("section_id")
+                        or author["draft_revision"] != review.get("draft_revision")
+                        or review.get("artifact_sha256") != mission["artifact_sha256"] or review.get("state") != "criteria_pass"
+                        or review.get("draft_hash") != draft_hash(artifact["review_text"])
+                        or review.get("author_id") != author["bulter_id"]
+                        or review.get("reviewer_id") != reviewer["bulter_id"]):
                     raise ValueError("The review does not match this artifact revision.")
+                checked = validate_draft_review(
+                    reviewer.get("output") or "", {**author, "output": artifact["review_text"]},
+                    mission.get("review_criteria", []), reviewer["bulter_id"])
+                if checked["state"] != "criteria_pass" or checked["criteria"] != review.get("criteria"):
+                    raise ValueError("The retained assessment no longer supports this Office export.")
             elif mission.get("sections") or mission.get("review_criteria"):
                 raise ValueError("Section drafts and structured reviews require artifact assembly before Office export. Export JSON to inspect all checkpoints.")
             elif use_template:

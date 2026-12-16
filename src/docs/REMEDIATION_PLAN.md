@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Reviewed Office export integrity — 16 December 2026
+
+- Reviewed Word and PowerPoint exports now revalidate the retained assessment against the artifact text and check both original agents, completion, revision and stored findings. A cached pass previously allowed export after the raw review was lost.
+- Four template scenarios reproduced the defect. Isolated app checks with simulated providers rejected seven inconsistent histories per format. Reopening each valid mission returned identical bytes with intact ZIP packages and citation links, without further inference.
+- All 917 tests, three JavaScript checks and the 80-file preflight passed. Revalidation cannot establish factual accuracy, visual fidelity or user acceptance.
+
 ### Note history for assembled presentation reviews — 16 December 2026
 
 - Both reviewers now retain the selection method, permitted count, selected note titles, categories, source paths and revision hashes. Demo markers take precedence over preference labels. Older records omit unknown totals.
