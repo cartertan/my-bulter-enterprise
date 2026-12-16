@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Office instructions and the context limit — 17 December 2026
+
+- A single-agent Word edit sent 24,426 characters through a simulated provider because the app appended editing instructions after checking the 24,000-character limit. Solo preflight now accounts for those instructions. Author note selection and the final check include them in edit and design reuse modes.
+- Four regression cases failed before the fix. All 948 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- In isolated Word and PowerPoint missions, both 23,926-character requests produced HTTP 200 downloads. Both oversized requests returned HTTP 400 before mission creation or inference. These tests used simulated output. Provider token capacity and user acceptance remain unverified.
+
 ### Single-agent Office export readiness — 17 December 2026
 
 - A malformed single-agent proposal could show as completed until download failed. Edit and design reuse missions now build the Office file before reporting success. Invalid proposals remain available for inspection. Solo downloads still regenerate the file and carry no peer review.

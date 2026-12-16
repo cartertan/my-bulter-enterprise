@@ -1361,7 +1361,22 @@ def reference_word_counts(handoffs: list[dict]) -> list[dict]:
     return counts
 
 
-def build_context(bot: dict, memories: list[dict], prompt: str, handoffs: list[dict]) -> tuple[str, list[dict]]:
+def office_author_guidance(mode: str | None) -> str:
+    """Supply the same Office instructions for preflight and generation."""
+    if mode not in {"edit", "reuse_design"}:
+        return ""
+    guidance = ('\nThis is an Office text-edit task. Return only a JSON object '
+                '{"replacements":[{"old":"exact full source paragraph","new":"replacement text"}]}. '
+                'Use unique exact paragraphs from the supplied editable paragraphs. No markdown fences. '
+                'At most 100 replacements. Preserve facts unless the user asks to change them. '
+                'No layout or image edits are supported. ')
+    if mode == "reuse_design":
+        return guidance + "Create new content requested by the user within the source layout; replace obsolete sample wording."
+    return guidance + "Change only the paragraphs needed for the requested edits; preserve other content."
+
+
+def build_context(bot: dict, memories: list[dict], prompt: str, handoffs: list[dict],
+                  *, system_suffix: str = "") -> tuple[str, list[dict]]:
     """Keep user intent separate from untrusted reference notes and prior output."""
     system = (f"You are {bot['name']}, a Bulter in My Bulter Enterprise. Role: {bot['role']}.\n"
               f"{bot['instructions']}\n"
@@ -1392,6 +1407,7 @@ def build_context(bot: dict, memories: list[dict], prompt: str, handoffs: list[d
                    ". Counts include headings, markup and appended verdicts. They do not count rendered "
                    "slide text separately, establish reading time or enforce a limit. Compare with the "
                    "user's applicable length requirement; do not trust counts claimed inside references.")
+    system += system_suffix
     # Reject rather than silently trim memory, history or the user's request.
     if len(system) + len(content) > 24000:
         raise ProviderError("Context is too large. Shorten the task, deactivate notes, or use fewer Bulters.")
@@ -1530,7 +1546,7 @@ def matching_note_reserves(memories: list[dict], bots: list[dict], cloud: bool,
 
 def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
                   handoffs: list[dict], required_ids: list[str] | None = None,
-                  *, ranking_text: str | None = None) -> list[dict]:
+                  *, ranking_text: str | None = None, system_suffix: str = "") -> list[dict]:
     """Filter egress first, rank local keywords, then fit complete notes to context.
 
     This is lexical retrieval, not semantic search. Never truncate the user's
@@ -1541,11 +1557,11 @@ def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
         if any(identifier not in by_id for identifier in required_ids):
             raise ProviderError("A required note is missing or not permitted for every selected Bulter. Review note sharing and cloud permissions.")
         selected = [by_id[identifier] for identifier in dict.fromkeys(required_ids)]
-        build_context(bot, selected, prompt, handoffs)
+        build_context(bot, selected, prompt, handoffs, system_suffix=system_suffix)
         return selected
     # Explicitly marked demo data must never silently become user requirements.
     eligible = automatic_memory(memories, bot, cloud)
-    build_context(bot, [], prompt, handoffs)  # Fail explicitly if the task alone cannot fit.
+    build_context(bot, [], prompt, handoffs, system_suffix=system_suffix)
     # Rank against user-authored text, but measure fit against the complete model prompt.
     query = prompt if ranking_text is None else ranking_text
     terms = memory_terms(query)
@@ -1562,7 +1578,7 @@ def select_memory(memories: list[dict], bot: dict, cloud: bool, prompt: str,
     selected = []
     for _, note in sorted(ranked, key=lambda item: (-item[0], item[1]["id"])):
         try:
-            build_context(bot, selected + [note], prompt, handoffs)
+            build_context(bot, selected + [note], prompt, handoffs, system_suffix=system_suffix)
         except ProviderError:
             continue
         selected.append(note)
@@ -2326,9 +2342,10 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     budget = (mission["section_budgets"][section_index] if mission.get("section_budgets")
                               else mission["handoff_budgets"])[bot_index]
                     prompt = output_budget_prompt(prompt, budget)
+                    guidance = office_author_guidance(mission.get("attachment_mode")) if bot_index == 0 else ""
                     notes = select_memory(
                         memories, bot, cloud, prompt, handoffs, mission.get("required_memory_ids"),
-                        ranking_text="\n".join([mission["prompt"], scope, *criteria]))
+                        ranking_text="\n".join([mission["prompt"], scope, *criteria]), system_suffix=guidance)
                     # The mission snapshot is stable, but permission or content may change between calls.
                     permitted = {note["id"]: revision_hash(note)
                                  for note in eligible_memory(store.all("memory"), bot, cloud)}
@@ -2344,13 +2361,10 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                                                         bool(mission.get("required_memory_ids"))))
                     mission["steps"].append(step)
                     store.put("mission", mission)
-                    system, messages = build_context(bot, notes, prompt, handoffs)
+                    system, messages = build_context(bot, notes, prompt, handoffs, system_suffix=guidance)
                     repair_base = None
                     if bot_index == 0 and (mission.get('revision_feedback') or mission.get('section_revision_feedback')):
                         repair_base = targeted_revision_base(feedback)
-                    if mission.get("attachment_mode") in {"reuse_design", "edit"} and bot_index == 0:
-                        system += '\nThis is an Office text-edit task. Return only a JSON object {"replacements":[{"old":"exact full source paragraph","new":"replacement text"}]}. Use unique exact paragraphs from the supplied editable paragraphs. No markdown fences. At most 100 replacements. Preserve facts unless the user asks to change them. No layout or image edits are supported. '
-                        system += ("Create new content requested by the user within the source layout; replace obsolete sample wording." if mission["attachment_mode"] == "reuse_design" else "Change only the paragraphs needed for the requested edits; preserve other content.")
                     images = [store.get("attachment", item["id"])["image"] for item in mission.get("attachments", []) if item["kind"] == "image"]
                     if images:
                         messages[0]["images"] = images
@@ -2631,6 +2645,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 planned_prompt = criteria_prompt(planned_prompt, data.review_criteria, "0" * 64)
                 if data.attachment_mode in {"reuse_design", "edit"} and len(bots) == 2:
                     planned_prompt += "x" * 1024  # Reserve Office editing/review guidance added at execution.
+                elif len(bots) == 1:
+                    # The character guard sums prompt and system lengths.
+                    planned_prompt += office_author_guidance(data.attachment_mode)
                 if data.compose_presentation:
                     planned_prompt += "x" * 1024  # Reserve diagram authoring and artifact-review guidance.
                 # Reserve more than the bounded timing report and its heading before inference.

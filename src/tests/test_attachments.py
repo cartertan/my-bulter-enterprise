@@ -1221,6 +1221,40 @@ def test_ambiguous_or_extra_edit_json_is_rejected(kind: str, proposal: str) -> N
         edited_output(office(kind, 'Original example'), 'source.' + kind, completed(proposal))
 
 
+@pytest.mark.parametrize("mode", ["edit", "reuse_design"])
+@pytest.mark.parametrize("length", [15000, 15300])
+def test_solo_office_guidance_counts_before_generation(tmp_path: Path, monkeypatch, mode: str, length: int) -> None:
+    """Keep the Office instructions inside the guard when planning and selecting notes."""
+    from src.tests.test_app import add_bot, wait_mission
+    app = create_app(tmp_path / "guard.sqlite3")
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        content = messages[0]["content"]
+        calls.append(len(system) + len(content))
+        assert "Office text-edit task" in system and "OPTIONAL_STYLE" not in content
+        yield '{"replacements":[{"old":"Original","new":"Changed"}]}'
+
+    monkeypatch.setattr("src.app.generate", stream)
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        bot = add_bot(client, "Author", shared=True)
+        client.post("/api/memories", json={"title": "Style", "content": "OPTIONAL_STYLE",
+                                           "category": "preference"}).raise_for_status()
+        upload = client.post("/api/attachments?filename=sample.docx", content=office("docx", "Original")).json()
+        app.state.store.put("connector_evidence", {"id": "source", "text": "x" * length})
+        response = client.post("/api/missions", json={"prompt": "y" * 6000, "bulter_ids": [bot["id"]],
+            "attachment_ids": [upload["id"]], "evidence_ids": ["source"], "template_id": upload["id"],
+            "attachment_mode": mode})
+        if length == 15300:
+            assert response.status_code == 400 and "Context is too large" in response.json()["detail"]
+            assert not calls and not app.state.store.all("mission")
+        else:
+            assert response.status_code == 200
+            assert wait_mission(client)["status"] == "completed"
+            assert len(calls) == 1 and calls[0] <= 24000
+
+
 @pytest.mark.parametrize('kind', ['docx', 'pptx'])
 @pytest.mark.parametrize("mode,review", [("edit", True), ("edit", False), ("reuse_design", False)])
 def test_ambiguous_edit_stops_before_completion(
