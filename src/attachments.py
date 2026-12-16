@@ -13,7 +13,7 @@ import sys
 import warnings
 import zipfile
 from bisect import bisect_right
-from itertools import accumulate
+from itertools import accumulate, groupby
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from lxml import etree as ET
@@ -214,6 +214,43 @@ def _linked_text(node: ET._Element) -> bool:
 
 
 def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
+    """Keep unique, unchanged citation labels in place when surrounding prose changes."""
+    groups = [(linked, list(group)) for linked, group in groupby(
+        (node for node in nodes if node.text), key=_linked_text)]
+    if len(groups) < 3:
+        _edit_run_span(nodes, old, new)
+        return
+
+    # Plan all spans before mutating XML. Never guess where a repeated label belongs.
+    edits = []
+    cursor = 0
+    plain = []
+    for linked, runs in groups:
+        if not linked:
+            plain = runs
+            continue
+        label = "".join(node.text for node in runs)
+        position = new.find(label)
+        if (position < cursor or position != new.rfind(label) or old.find(label) != old.rfind(label)
+                or (not plain and position != cursor)):
+            _edit_run_span(nodes, old, new)
+            return
+        if plain:
+            edits.append((plain, new[cursor:position]))
+        cursor = position + len(label)
+        plain = []
+    if plain:
+        edits.append((plain, new[cursor:]))
+    elif cursor != len(new):
+        _edit_run_span(nodes, old, new)
+        return
+    for runs, replacement in edits:
+        original = "".join(node.text for node in runs)
+        if original != replacement:
+            _edit_run_span(runs, original, replacement)
+
+
+def _edit_run_span(nodes: list[ET._Element], old: str, new: str) -> None:
     """Keep unchanged prefix and suffix text in their original Office runs."""
     start = 0
     while start < min(len(old), len(new)) and old[start] == new[start]:

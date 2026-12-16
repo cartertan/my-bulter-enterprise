@@ -265,6 +265,49 @@ def test_exact_edit_preserves_adjacent_citation_and_style(kind: str, new: str) -
     assert exported.runs[-1].text.endswith("end") and exported.runs[-1].font.bold
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+def test_edit_both_sides_keeps_interior_citations(kind: str) -> None:
+    """Rewriting surrounding prose leaves both original labels and destinations intact."""
+    targets = ["https://example.com/first", "https://example.com/second"]
+    document = (Document if kind == "docx" else Presentation)(
+        io.BytesIO(linked_office(kind, "Source A", targets[0])))
+    if kind == "docx":
+        from copy import deepcopy
+        from docx.opc.constants import RELATIONSHIP_TYPE
+        from docx.oxml.ns import qn
+        paragraph = document.paragraphs[0]
+        first = paragraph.hyperlinks[0]._hyperlink
+        first.addprevious(paragraph.add_run("Read ")._r)
+        paragraph.add_run(" and ")
+        second = deepcopy(first)
+        second.set(qn("r:id"), document.part.relate_to(targets[1], RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
+        second.find(".//" + qn("w:t")).text = "Source B"
+        paragraph._p.append(second)
+    else:
+        paragraph = document.slides[0].shapes[0].text_frame.paragraphs[0]
+        lead = paragraph.add_run()
+        lead.text = "Read "
+        paragraph.runs[0]._r.addprevious(lead._r)
+        paragraph.add_run().text = " and "
+        second = paragraph.add_run()
+        second.text = "Source B"
+        second.hyperlink.address = targets[1]
+    paragraph.add_run().text = " now."
+    buffer = io.BytesIO()
+    document.save(buffer)
+    new = "Compare Source A with Source B tomorrow."
+    edits = {"replacements": [{"old": "Read Source A and Source B now.", "new": new}]}
+    result = edited_output(buffer.getvalue(), "source." + kind, completed(json.dumps(edits)))
+    if kind == "docx":
+        exported = Document(io.BytesIO(result)).paragraphs[0]
+        links = [(link.text, link.address) for link in exported.hyperlinks]
+    else:
+        exported = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
+        links = [(run.text, run.hyperlink.address) for run in exported.runs if run.hyperlink.address]
+    assert exported.text == new
+    assert links == [("Source A", targets[0]), ("Source B", targets[1])]
+
+
 def test_insert_before_citation_uses_plain_run() -> None:
     """Inserting at the first linked character must not extend the link."""
     document = Document(io.BytesIO(linked_office("docx", "Citation", "https://example.com/source")))

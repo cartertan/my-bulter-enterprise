@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Citations inside rewritten paragraphs — 17 December 2026
+
+- Editing both sides of an unchanged link could leave its clickable label empty. Exact Word and PowerPoint edits now update the intervening prose separately when citation labels are unique and remain in order.
+- Both new two-link cases failed before the fix. All 934 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- In two isolated app missions with simulated authors and reviewers, reopened downloads retained the interior citation and bold ending. Both returned HTTP 200 and matched their reviewed hashes. Only the document body or first slide XML changed.
+- Repeated, renamed or reordered labels fall back to the existing paragraph edit behavior. Rendered fidelity and user acceptance remain unverified.
+
 ### Citations beside exact paragraph edits — 16 December 2026
 
 - Editing a phrase after a citation moved the entire paragraph into the link. Word and PowerPoint edits now retain unchanged prefixes and suffixes in their original runs. Insertions between a plain run and a linked run use the plain side.
