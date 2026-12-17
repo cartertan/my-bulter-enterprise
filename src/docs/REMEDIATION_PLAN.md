@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Timed outline review capacity — 17 December 2026
+
+- Timed missions could reject a valid brief by combining author examples, reviewer instructions and app findings in one estimate. New missions and revisions now budget each role separately. The reviewer retains space for timing and layout checks, with additional space for citation findings when enabled.
+- The long-profile regression failed before the fix. It now reaches review and still flags a 120-second overrun despite a simulated passing verdict. All 955 tests, three JavaScript checks and the 80-file preflight passed.
+- Isolated app checks with simulated agents completed at 10,000, 10,500 and 11,000 evidence characters. Three larger cases stopped before inference. Four over-budget outlines completed revision within the 24,000-character guard. Acceptance remained unassessed. Live token limits and rendered appearance were outside these checks.
+
 ### Long author profiles in structured reviews — 17 December 2026
 
 - Untimed reference missions and revisions could fail preflight because the app counted reviewer-only instructions against the author. Planning now uses the author's checklist and the reviewer's assessment schema separately.

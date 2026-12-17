@@ -669,7 +669,8 @@ def test_invalid_timing_never_passes(variant: str) -> None:
     assert validate_timing(text, 1800, complete=variant != 'partial')['state'] == 'invalid'
 
 
-def test_reviewer_cannot_override_failed_timing(tmp_path: Path) -> None:
+@pytest.mark.parametrize("long_profile", [False, True])
+def test_reviewer_cannot_override_failed_timing(tmp_path: Path, long_profile: bool) -> None:
     """A model pass on an overlong outline leaves the run unresolved."""
     import json
     from src.app import draft_hash
@@ -680,6 +681,10 @@ def test_reviewer_cannot_override_failed_timing(tmp_path: Path) -> None:
     async def stream(provider, model, system, messages, **kwargs):
         """Return a false-positive review to exercise the deterministic override."""
         calls.append(messages[0]['content'])
+        assert len(system) + len(calls[-1]) <= 24000
+        if long_profile:
+            assert "SOURCE_END" in calls[-1] and "BRIEF_END" in calls[-1]
+        assert ("Return only JSON matching this structure" in calls[-1]) == (len(calls) == 1)
         if len(calls) == 1:
             assert '1800 seconds INCLUDING discussion' in calls[-1]
             yield draft
@@ -690,8 +695,16 @@ def test_reviewer_cannot_override_failed_timing(tmp_path: Path) -> None:
 
     with TestClient(app) as client, patch('src.app.generate', stream):
         client.headers['x-bulter-token'] = app.state.csrf
-        bots = [add_bot(client, 'Author'), add_bot(client, 'Reviewer')]
-        response = client.post('/api/missions', json={'prompt': 'Create a wallet presentation',
+        prompt = 'Create a wallet presentation'
+        if long_profile:
+            author = client.post('/api/bulters', json={'name': 'Author', 'role': 'Draft',
+                'instructions': 'a' * 3000, 'provider': 'ollama', 'model': 'test-model'}).json()
+            app.state.store.put('connector_evidence', {'id': 'source', 'text': 'x' * 10500 + 'SOURCE_END'})
+            prompt += 'y' * 5950 + 'BRIEF_END'
+        else:
+            author = add_bot(client, 'Author')
+        bots = [author, add_bot(client, 'Reviewer')]
+        response = client.post('/api/missions', json={'prompt': prompt, 'evidence_ids': ['source'] if long_profile else [],
             'bulter_ids': [b['id'] for b in bots], 'review_criteria': ['Fits allotted time'], 'duration_budget_seconds': 1800})
         assert response.status_code == 200
         mission = wait_mission(client)
