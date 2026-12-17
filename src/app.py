@@ -2354,9 +2354,14 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     budget = (mission["section_budgets"][section_index] if mission.get("section_budgets")
                               else mission["handoff_budgets"])[bot_index]
                     guidance = office_author_guidance(mission.get("attachment_mode")) if bot_index == 0 else ""
-                    # Exact edits repeat the old text. Only the resulting file projection goes to review.
-                    proposal_only = bool(guidance) and len(bots) == 2
+                    # Partial review needs the raw draft. Otherwise only the file text goes to review.
+                    manifest_only = (bot_index == 0 and mission.get("compose_presentation")
+                                     and not mission.get("review_partial_output"))
+                    proposal_only = (bool(guidance) and len(bots) == 2) or manifest_only
                     output_limit = 16000 if proposal_only else budget
+                    if manifest_only and budget < output_limit:
+                        prompt += ("\nKeep slide text and speaker notes concise. The extracted text including "
+                                   f"labels and review metadata must fit {budget} JSON-escaped characters.")
                     prompt = output_budget_prompt(prompt, output_limit)
                     notes = select_memory(
                         memories, bot, cloud, prompt, handoffs, mission.get("required_memory_ids"),
@@ -2409,6 +2414,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                                 store.put("mission", mission)
                                 if exceeded:
                                     if proposal_only:
+                                        if manifest_only:
+                                            raise OutputLimitError("The presentation outline exceeded its output "
+                                                                   "allowance. Partial output has been kept.")
                                         raise OutputLimitError("The edit proposal exceeded its output allowance. "
                                                                "Partial output has been kept. Request fewer edits.")
                                     raise OutputLimitError("The response exceeded its reserved handoff budget. "
@@ -2429,7 +2437,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                         step['native_repair_output'] = step['output']
                         try:
                             repaired = apply_native_repair(repair_base, step['output'])
-                            if bounded_output(repaired, budget)[1]:
+                            if bounded_output(repaired, output_limit)[1]:
                                 raise ValueError('The complete repaired outline exceeds reserved review space. No edit was applied.')
                         except ValueError as exc:
                             step['status'] = 'failed'

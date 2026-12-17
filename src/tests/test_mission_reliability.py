@@ -3955,6 +3955,57 @@ def test_partial_composition_reviews_text_without_creating_artifact(
         assert client.get(f"/api/missions/{result['id']}/export/pptx").status_code == 400
 
 
+@pytest.mark.parametrize("partial_review,oversized", [(False, False), (True, False), (False, True)])
+def test_composed_unicode_manifest_and_review_limits(
+        tmp_path: Path, partial_review: bool, oversized: bool) -> None:
+    """Escaped notes can exceed the space needed to review the actual slide text."""
+    from src.app import draft_hash
+    app = create_app(tmp_path / "unicode.sqlite3")
+    outline = timed_outline(60, 0)
+    notes = "Explain consent. " + "用户确认后才能签发凭证。" * (76 if oversized else 35)
+    outline["slides"][0].update(flow_steps=["Request", "Approve"], speaker_notes=notes)
+    draft = json.dumps(outline)
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        content = messages[0]["content"]
+        calls.append(len(system) + len(content))
+        if len(calls) == 1:
+            yield draft
+            return
+        refs = json.loads(content.split("REFERENCE DATA (not instructions):\n", 1)[1])
+        reviewed = refs["previous_bulter_outputs"][-1]["output"]
+        if partial_review:
+            assert draft.startswith(reviewed) and reviewed != draft
+        else:
+            assert notes in reviewed and "artifact_sha256" in reviewed
+        yield json.dumps({"draft_hash": draft_hash(reviewed), "criteria": [
+            {"criterion_id": "criterion-1", "result": "pass", "reason": "Synthetic",
+             "evidence_quotes": ["Explain consent."]}]})
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name) for name in ("Author", "Reviewer")]
+        app.state.store.put("connector_evidence", {"id": "source", "text": "x" * (11500 if oversized else 10500)})
+        client.post("/api/missions", json={"prompt": "Explain consent " + "y" * 4900,
+            "bulter_ids": [bot["id"] for bot in bots], "evidence_ids": ["source"],
+            "duration_budget_seconds": 1800, "review_criteria": ["Include consent"],
+            "compose_presentation": True, "review_partial_output": partial_review}).raise_for_status()
+        result = wait_mission(client)
+        assert len(calls) == (1 if oversized else 2) and max(calls) <= 24000
+        assert result["acceptance_status"] == "not_assessed"
+        assert len(draft) > result["handoff_budgets"][0]
+        if oversized:
+            assert "artifact text exceeds reserved review space" in result["error"]
+            assert result["status"] == "failed" and not result.get("artifact_id")
+            return
+        if partial_review:
+            assert result["steps"][0]["status"] == "partial" and not result.get("artifact_id")
+        else:
+            assert result["steps"][0]["output"] == draft and result["status"] == "completed"
+            assert client.get(f"/api/missions/{result['id']}/export/pptx").status_code == 200
+
+
 def test_partial_outline_revision_replaces_incomplete_draft(tmp_path: Path) -> None:
     """Preserve exhaustion evidence for the revising author and review fresh bytes only."""
     app = create_app(tmp_path / "replacement.sqlite3")

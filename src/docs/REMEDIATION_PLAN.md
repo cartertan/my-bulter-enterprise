@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Multilingual PowerPoint speaker notes — 17 December 2026
+
+- Escaped Unicode in a presentation outline could stop composition even when the actual slide text and notes fit review. The author now has up to 16,000 escaped characters for the manifest. The complete file text must still fit review. Opting into partial review retains the tighter raw draft limit.
+- All 964 tests, three JavaScript checks and the 80-file preflight passed. Coverage includes complete output, partial review and oversized file text.
+- Four isolated app missions used simulated responses and 8,500 to 11,500 characters of evidence. Three had previously stopped before review. All four downloads matched the reviewed hashes and reopened with the complete Chinese and English speaker notes. Live provider behavior, visual fidelity and user acceptance remain unverified.
+
 ### Shortening long Office paragraphs — 17 December 2026
 
 - Two-agent edits could stop before review because the proposal repeated the original paragraph. Edit and design reuse authors now have the usual 16,000 escaped-character output limit. The complete edited file text still has to fit the reviewer allowance.
