@@ -222,6 +222,8 @@ function renderRequiredMemory() {
     input.addEventListener('change', () => {
       if (input.checked && requiredMemory.size >= 20) { input.checked = false; notify('Choose at most 20 required notes.'); return; }
       if (input.checked) requiredMemory.add(memory.id); else requiredMemory.delete(memory.id);
+      // A revoked selection can be removed, but cannot be selected again.
+      if (!allowed) input.disabled = true;
     });
     const demo = [memory.category, memory.source].some(value => String(value).trim().toLowerCase() === 'demo');
     const category = demo ? 'demo (explicit selection only)' : memory.category || 'reference';
@@ -684,6 +686,10 @@ $('#mission-form').addEventListener('submit', async (event) => {
       renderTeam();
       try { await refresh(); }
       catch { notify('The team changed. Reload the page before starting another mission.'); }
+    } else if (error.status === 400 && requiredMemory.size) {
+      // Mission preflight syncs Obsidian. Show revoked notes without silently dropping them.
+      try { await refresh(); }
+      catch { renderTeam(); notify('Could not refresh required notes. Reload before retrying.'); }
     } else renderTeam();
   }
 });

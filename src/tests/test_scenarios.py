@@ -251,6 +251,7 @@ def test_unavailable_memory_does_not_bury_mission_controls() -> None:
     import shutil
     source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
     function = source[source.index('function renderRequiredMemory()'):source.index('function renderMissions()')]
+    submit = source[source.index("$('#mission-form').addEventListener('submit'"):source.index('async function init()')]
     script = function + """
 const assert = require('node:assert/strict');
 function element(tag) { return {tag, children:[], handlers:{}, append(...items){this.children.push(...items)}, replaceChildren(){this.children=[]}, addEventListener(name,fn){this.handlers[name]=fn}}; }
@@ -280,6 +281,7 @@ const revoked = rows[1].children[0];
 assert.equal(revoked.disabled,false);
 revoked.checked=false; revoked.handlers.change();
 assert.equal(requiredMemory.has('revoked'),false);
+assert.equal(revoked.disabled,true);
 details.open=true;
 renderRequiredMemory();
 assert.equal(target.querySelector('details').open,true);
@@ -290,6 +292,33 @@ state.bulters[0].shared_memory=true;
 renderRequiredMemory();
 assert.equal(target.children.some(x=>x.tag==='details'),false);
 assert.equal(target.children.filter(x=>x.tag==='label').length,125);
+""" + submit + """
+const approvalTeam = '[]', connectorMissionOptions = () => ({}), attachmentMissionOptions = () => ({});
+let refreshes = 0;
+const renderTeam = renderRequiredMemory;
+async function refresh() {
+  refreshes++;
+  state.memories[0].active = false;
+  renderTeam();
+}
+async function api(path, method, body) {
+  assert.deepEqual(body.required_memory_ids, ['own']);
+  throw Object.assign(new Error('Required note revoked'), {status:400});
+}
+requiredMemory.add('own');
+target.value = '';
+target.handlers.submit({preventDefault(){}}).then(() => {
+  assert.equal(refreshes,1);
+  assert.equal(requiredMemory.has('own'),true);
+  const row = target.children.find(x=>x.tag==='label');
+  assert.match(row.children[1].textContent,/Own .*not permitted/);
+  const box = row.children[0];
+  assert.equal(box.checked,true);
+  assert.equal(box.disabled,false);
+  box.checked=false; box.handlers.change();
+  assert.equal(box.disabled,true);
+  assert.equal(requiredMemory.size,0);
+}).catch(error => {console.error(error);process.exitCode=1});
 """
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'

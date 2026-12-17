@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Recovering after required note revocation — 18 December 2026
+
+- The mission form now refreshes note permissions after an HTTP 400 with required notes selected. A revoked selection remains visible until removed, then becomes disabled. The brief stays intact.
+- The extended regression failed before the fix. All 979 tests, three JavaScript syntax checks and the 80-file preflight passed afterward.
+- Headless Chrome verified the actual form with simulated API responses. Separately, the app API blocked an archived synthetic note before inference and completed a retry without it using a simulated provider. Live model behavior and user acceptance remain unverified.
+
 ### Explicit Obsidian reference categories — 18 December 2026
 
 - A reference stored in the preferences folder could enter unrelated missions and reserve reviewer space. An explicit category now takes precedence. References still qualify by keyword or explicit selection, and uncategorized legacy notes retain the folder default.
