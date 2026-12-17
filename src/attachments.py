@@ -13,6 +13,7 @@ import sys
 import warnings
 import zipfile
 from bisect import bisect_right
+from collections.abc import Iterator
 from itertools import accumulate, groupby
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -116,6 +117,22 @@ def parse(data: bytes, filename: str) -> dict:
     return {"kind": "document", "text": text}
 
 
+def _template_runs(root: ET._Element, ns: str) -> Iterator[list[ET._Element]]:
+    """Visit each text node once, splitting at nested text box paragraphs."""
+    paragraph, text = f"{{{ns}}}p", f"{{{ns}}}t"
+    depth = 0
+    nodes = []
+    for event, node in ET.iterwalk(root, events=("start", "end"), tag=(paragraph, text)):
+        if node.tag == paragraph:
+            # Neither side of a nested paragraph can share a marker with its content.
+            if nodes:
+                yield nodes
+                nodes = []
+            depth += 1 if event == "start" else -1
+        elif depth and event == "start":
+            nodes.append(node)
+
+
 def template_output(data: bytes, filename: str, mission: dict) -> bytes:
     """Replace explicit markers, including split runs, while retaining Office parts."""
     if mission.get("status") != "completed":
@@ -136,8 +153,7 @@ def template_output(data: bytes, filename: str, mission: dict) -> bytes:
                 root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if suffix == ".docx" else "http://schemas.openxmlformats.org/drawingml/2006/main"
                 changed = False
-                for paragraph in root.iter(f"{{{ns}}}p"):
-                    nodes = list(paragraph.iter(f"{{{ns}}}t"))
+                for nodes in _template_runs(root, ns):
                     runs = [node.text or "" for node in nodes]
                     matches = list(re.finditer(r"\{\{(?:RESPONSE|REQUEST)\}\}", "".join(runs)))
                     if not matches:

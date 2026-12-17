@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Word text box placeholders — 17 December 2026
+
+- A nested text box could expand a literal `{{REQUEST}}` in generated text into the mission prompt. Placeholder export now processes each text node once and keeps markers within paragraph boundaries.
+- Both regressions failed before the fix. All 974 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- An isolated app API check rejected a marker split across two paragraphs before inference (HTTP 400). With a simulated author, a valid DOCX download (HTTP 200) reopened with both literal markers and its original heading intact. Desktop Word rendering and user acceptance remain unverified.
+
 ### Unchanged Office edit proposals — 17 December 2026
 
 - Word and PowerPoint missions now stop before review or export when every proposed replacement repeats the source. Mixed proposals still allow real changes, including spacing corrections.

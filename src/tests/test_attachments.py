@@ -37,6 +37,39 @@ def office(kind: str, text: str) -> bytes:
     return output.getvalue()
 
 
+def boxed_template(outer: str, inner: str) -> bytes:
+    """Create a Word text box anchored inside a paragraph with its own text."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    doc = Document()
+    anchor = doc.add_paragraph(outer).add_run()
+    picture = parse_xml(f'<w:pict {nsdecls("w")} xmlns:v="urn:schemas-microsoft-com:vml">'
+                        '<v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t/>'
+                        '</w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict>')
+    picture.find(".//{*}t").text = inner
+    anchor._r.append(picture)
+    output = io.BytesIO()
+    doc.save(output)
+    return output.getvalue()
+
+
+def test_boxed_response_is_inserted_once() -> None:
+    """Literal markers in generated text must never expand into the original prompt."""
+    source = boxed_template("Cover", "{{RESPONSE}}")
+    answer = "Example {{REQUEST}}"
+    result = template_output(source, "cover.docx", completed(answer))
+    document = Document(io.BytesIO(result))
+    assert document.paragraphs[0].text == "Cover"
+    assert document.element.xpath("//w:txbxContent//w:t")[0].text == answer
+
+
+def test_marker_cannot_span_word_text_box_boundary() -> None:
+    """Separate paragraphs cannot combine into a response marker."""
+    with pytest.raises(ValueError, match="Add .*RESPONSE"):
+        template_output(boxed_template("{{RESP", "ONSE}}"), "cover.docx", completed("Answer"))
+
+
 def completed(output: str) -> dict:
     """Provide the minimal completed mission shape."""
     return {'status': 'completed', 'prompt': 'Synthetic request', 'steps': [{'output': output}]}
