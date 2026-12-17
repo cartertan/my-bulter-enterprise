@@ -116,6 +116,16 @@ def note(identifier: str, text: str, **extra) -> dict:
             "owner_id": None, "cloud_allowed": False, **extra}
 
 
+def test_explicit_reference_overrides_preference_folder() -> None:
+    """Unrelated references must not consume review space or receive a preference boost."""
+    bots = [BOT, {**BOT, "id": "b"}]
+    reference = note("example", "Renewal", source_path="20 Preferences/example.md", category="reference")
+    assert matching_note_reserves([reference], bots, False, "Audit", "", []) == {}
+    assert select_memory([reference], BOT, False, "Audit", []) == []
+    assert select_memory([reference], BOT, False, "Renewal", []) == [reference]
+    assert select_memory([reference], BOT, False, "Audit", [], ["example"]) == [reference]
+
+
 def test_section_reserve_matches_automatic_retrieval() -> None:
     """Scope, criteria and preferences qualify, subject to ownership and egress."""
     bots = [BOT, {**BOT, "id": "b"}, {**BOT, "id": "c"}]

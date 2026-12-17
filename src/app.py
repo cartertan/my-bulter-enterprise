@@ -1534,7 +1534,10 @@ def note_words(note: dict) -> set[str]:
 
 def preference_note(note: dict) -> bool:
     """Preferences qualify for automatic retrieval even without keyword overlap."""
-    return note.get("category") == "preference" or note.get("source_path", "").startswith("20 Preferences/")
+    # Only legacy records without a category need the folder default.
+    if "category" in note:
+        return note["category"] == "preference"
+    return note.get("source_path", "").startswith("20 Preferences/")
 
 
 def matching_note_reserves(memories: list[dict], bots: list[dict], cloud: bool,

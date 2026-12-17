@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Explicit Obsidian reference categories — 18 December 2026
+
+- A reference stored in the preferences folder could enter unrelated missions and reserve reviewer space. An explicit category now takes precedence. References still qualify by keyword or explicit selection, and uncategorized legacy notes retain the folder default.
+- Both regressions failed before the fix. All 979 tests, three JavaScript syntax checks and the 80-file preflight passed afterward.
+- Four isolated app missions used one synthetic note and two simulated agents. Both agents received the preference, omitted it after reclassification as a reference, received it when restored and omitted it after archival. These checks cover context selection. Live model behavior and user acceptance remain unverified.
+
 ### Word text box editing and review — 18 December 2026
 
 - An edit to a paragraph containing a text box could erase the box's text. Author input, replacement matching and new reviews now keep these texts separate. Previously reviewed files retain their original verification rules.

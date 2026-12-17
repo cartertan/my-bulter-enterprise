@@ -576,6 +576,35 @@ check(false);
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
 
 
+def test_obsidian_reference_in_preferences_folder(tmp_path: Path) -> None:
+    """Both agents should use an explicit reference only when it is relevant or required."""
+    vault = tmp_path / "vault"
+    source = note(vault, "specimen")
+    source.write_text(source.read_text().replace("source: test", "category: reference")
+                      .replace("Be concise.", "Synthetic renewal example."))
+    app = create_app(tmp_path / "test.sqlite3", vault=vault)
+    contexts = []
+
+    async def fake(provider, model, system, messages, **kwargs):
+        contexts.append(json.dumps(messages))
+        yield "Synthetic reply"
+
+    with TestClient(app) as client, patch("src.app.generate", fake):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name, shared=True) for name in ("Author", "Reviewer")]
+        for prompt, required, expected in [("Audit", [], False), ("Renewal", [], True),
+                                           ("Audit", ["obsidian-specimen"], True)]:
+            client.post("/api/missions", json={"prompt": prompt, "required_memory_ids": required,
+                        "bulter_ids": [bot["id"] for bot in bots]}).raise_for_status()
+            result = wait_mission(client)
+            assert result["status"] == "completed" and len(result["steps"]) == 2
+            for step in result["steps"]:
+                assert step["memory_ids"] == (["obsidian-specimen"] if expected else [])
+                if expected:
+                    assert step["memory_provenance"][0]["category"] == "reference"
+        assert ["Synthetic renewal example." in item for item in contexts] == [False, False, True, True, True, True]
+
+
 def test_obsidian_demo_source_requires_explicit_selection(tmp_path: Path) -> None:
     """Mixed-case demo markers must not enter automatic author or reviewer context."""
     vault = tmp_path / "vault"
