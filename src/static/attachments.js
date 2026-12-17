@@ -39,18 +39,31 @@ function drawAttachments() {
 }
 document.querySelector('#mission-files').addEventListener('change', async event => {
   if (attachmentsUploading) return;
+  const picker = event.target;
+  const files = [...picker.files];
+  let uploaded = 0;
   attachmentsUploading = true;
+  picker.disabled = true;
   try {
-    const files = [...event.target.files];
     if (files.length + missionAttachments.length > 5) throw new Error('Attach at most five files per mission.');
+    // Check the whole selection before sending any file to the local server.
+    if (files.some(file => !file.size || file.size > 10 * 1024 * 1024)) {
+      throw new Error('Each file must be nonempty and at most 10 MB.');
+    }
     for (const file of files) {
-      if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('Each file must be nonempty and at most 10 MB.');
       const response = await fetch(`/api/attachments?filename=${encodeURIComponent(file.name)}`, {method: 'POST', headers: {'X-Bulter-Token': token, 'Content-Type': 'application/octet-stream'}, body: file});
       const result = await response.json(); if (!response.ok) throw new Error(result.detail || 'Upload failed.');
-      missionAttachments.push(result); drawAttachments();
+      missionAttachments.push(result);
+      uploaded++;
+      drawAttachments();
     }
-  } catch (error) { notify(error.message); }
-  finally { attachmentsUploading = false; event.target.value = ''; }
+  } catch (error) {
+    notify(files.length > 1 ? `Attached ${uploaded} of ${files.length} selected files. ${error.message}` : error.message);
+  } finally {
+    attachmentsUploading = false;
+    picker.value = '';
+    picker.disabled = false;
+  }
 });
 function attachmentMissionOptions() {
   if (attachmentsUploading) throw new Error('Wait for uploads to finish before starting the mission.');

@@ -388,6 +388,51 @@ assert.equal(renderAttemptLinks(middle,{append(){assert.fail('stale link')}}),un
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
 
 
+def test_attachment_batch_recovery() -> None:
+    """Check batch validation, overlapping selection prevention and retry after failure."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'attachments.js').read_text()
+    handler = source[source.index("document.querySelector('#mission-files').addEventListener"):source.index('function clearMissionAttachments')]
+    script = """
+const assert = require('node:assert/strict');
+let attachmentsUploading = false, calls = 0, listener;
+const missionAttachments = [], notices = [], token = 'test';
+const picker = {disabled:false, addEventListener(type,fn){listener=fn}};
+const document = {querySelector:()=>picker};
+const notify = text => notices.push(text), drawAttachments = () => {};
+const fetch = async () => {
+  calls++;
+  return {ok:calls!==2, json:async()=>({id:String(calls),detail:'Invalid document'})};
+};
+""" + handler + """
+(async()=>{
+  const file = {name:'sample.txt',size:10};
+  picker.files = [file,{name:'empty.txt',size:0}];
+  await listener({target:picker});
+  assert.equal(calls,0);
+  assert.equal(picker.disabled,false);
+  picker.files = [file,file,file];
+  const pending = listener({target:picker});
+  assert.equal(picker.disabled,true);
+  assert.throws(attachmentMissionOptions,/Wait for uploads/);
+  await pending;
+  assert.equal(picker.disabled,false);
+  assert.equal(picker.value,'');
+  assert.match(notices.at(-1),/1 of 3.*Invalid document/);
+  assert.deepEqual(attachmentMissionOptions().attachment_ids,['1']);
+  picker.files = [file];
+  await listener({target:picker});
+  assert.deepEqual(attachmentMissionOptions().attachment_ids,['1','3']);
+  assert.equal(picker.disabled,false);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, timeout=15)
+
+
 def test_template_download_matches_supported_mission_paths() -> None:
     """Do not offer a template download for section or structured draft-only work."""
     import shutil

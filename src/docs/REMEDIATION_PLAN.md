@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Multi-file attachment recovery — 18 December 2026
+
+- The picker now checks every file size before uploading and pauses new selections during upload. If parsing fails, the form reports how many files were attached and keeps successful uploads for retry.
+- The regression reproduced a partial upload before the fix. All 980 tests, three JavaScript syntax checks and the 80-file preflight passed afterward.
+- Headless Chrome used the local app and real upload endpoint with synthetic files. An empty file blocked the batch before any upload. A malformed DOCX stopped the second batch after one of three files. Retrying the remaining valid file left both valid attachments visible. This check did not run inference or establish user acceptance.
+
 ### Recovering after required note revocation — 18 December 2026
 
 - The mission form now refreshes note permissions after an HTTP 400 with required notes selected. A revoked selection remains visible until removed, then becomes disabled. The brief stays intact.
