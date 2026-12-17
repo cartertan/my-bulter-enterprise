@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Word text box editing and review — 18 December 2026
+
+- An edit to a paragraph containing a text box could erase the box's text. Author input, replacement matching and new reviews now keep these texts separate. Previously reviewed files retain their original verification rules.
+- Three regressions failed before the fix. All 977 tests, three JavaScript checks and the 80-file source preflight passed afterward.
+- Isolated edit and design reuse missions with simulated authors and reviewers each returned HTTP 200. Both downloads matched their reviewed hashes and reopened with the changed heading and untouched box. Desktop rendering, live model judgment and user acceptance remain unverified.
+
 ### Word text box placeholders — 17 December 2026
 
 - A nested text box could expand a literal `{{REQUEST}}` in generated text into the mission prompt. Placeholder export now processes each text node once and keeps markers within paragraph boundaries.

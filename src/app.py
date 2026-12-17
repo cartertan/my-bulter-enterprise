@@ -1612,7 +1612,8 @@ def verified_office_bytes(mission: dict, artifact: dict | None) -> bytes:
         raise ValueError("Artifact integrity check failed. Do not use this output.")
     version = artifact.get("review_projection_version")
     paragraphs = office_paragraphs(data, "artifact." + artifact["format"],
-                                   include_notes=version in (2, 3), presentation_order=version == 3)
+                                   include_notes=version in (2, 3), presentation_order=version == 3,
+                                   legacy_word=version != 3)
     projection = json.dumps({"artifact_sha256": digest, "paragraphs": paragraphs}, ensure_ascii=False)
     if projection != artifact.get("review_text"):
         raise ValueError("The reviewed text does not match the retained Office file.")
@@ -2483,7 +2484,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                             else:
                                 filename = template["filename"]
                                 source_revision = mission["source_revisions"]["attachment"][template["id"]]
-                            ordered = office_edit and Path(filename).suffix.lower() == ".pptx"
+                            # Version 3 follows slide order and isolates nested Word text boxes.
+                            ordered = office_edit
                             paragraphs = office_paragraphs(artifact_bytes, filename, include_notes=True,
                                                            presentation_order=ordered)
                             artifact_hash = hashlib.sha256(artifact_bytes).hexdigest()

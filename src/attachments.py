@@ -117,7 +117,7 @@ def parse(data: bytes, filename: str) -> dict:
     return {"kind": "document", "text": text}
 
 
-def _template_runs(root: ET._Element, ns: str) -> Iterator[list[ET._Element]]:
+def _paragraph_runs(root: ET._Element, ns: str) -> Iterator[list[ET._Element]]:
     """Visit each text node once, splitting at nested text box paragraphs."""
     paragraph, text = f"{{{ns}}}p", f"{{{ns}}}t"
     depth = 0
@@ -153,7 +153,7 @@ def template_output(data: bytes, filename: str, mission: dict) -> bytes:
                 root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if suffix == ".docx" else "http://schemas.openxmlformats.org/drawingml/2006/main"
                 changed = False
-                for nodes in _template_runs(root, ns):
+                for nodes in _paragraph_runs(root, ns):
                     runs = [node.text or "" for node in nodes]
                     matches = list(re.finditer(r"\{\{(?:RESPONSE|REQUEST)\}\}", "".join(runs)))
                     if not matches:
@@ -215,7 +215,7 @@ def _ordered_slide_parts(data: bytes, include_notes: bool) -> list[str]:
 
 
 def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False,
-                      presentation_order: bool = False) -> list[str]:
+                      presentation_order: bool = False, legacy_word: bool = False) -> list[str]:
     """Extract editable text, optionally including speaker bodies for artifact review."""
     extract_text(data, filename)
     paragraphs = []
@@ -235,8 +235,12 @@ def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False
             if name == "word/document.xml" or (name.startswith("ppt/slides/slide") and name.endswith(".xml")):
                 root = ET.fromstring(source.read(name), parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if name.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"
-                for paragraph in root.iter(f"{{{ns}}}p"):
-                    text = "".join(node.text or "" for node in paragraph.iter(f"{{{ns}}}t"))
+                groups = _paragraph_runs(root, ns)
+                if legacy_word and name == "word/document.xml":
+                    # Older reviews counted text box content in the anchor as well.
+                    groups = (list(p.iter(f"{{{ns}}}t")) for p in root.iter(f"{{{ns}}}p"))
+                for nodes in groups:
+                    text = "".join(node.text or "" for node in nodes)
                     if text.strip():
                         paragraphs.append(text)
             elif include_notes and name.startswith("ppt/notesSlides/notesSlide") and name.endswith(".xml"):
@@ -390,8 +394,7 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
                 root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if item.filename.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"
                 changed = False
-                for paragraph in root.iter(f"{{{ns}}}p"):
-                    nodes = list(paragraph.iter(f"{{{ns}}}t"))
+                for nodes in _paragraph_runs(root, ns):
                     old = "".join(node.text or "" for node in nodes)
                     if old in replacements and old != replacements[old]:
                         _edit_paragraph_runs(nodes, old, replacements[old])

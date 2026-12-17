@@ -70,6 +70,44 @@ def test_marker_cannot_span_word_text_box_boundary() -> None:
         template_output(boxed_template("{{RESP", "ONSE}}"), "cover.docx", completed("Answer"))
 
 
+def test_word_box_edits_are_independent() -> None:
+    """An anchor and its nested paragraph must not overwrite one another."""
+    source = boxed_template("Cover", "Summary")
+    assert office_paragraphs(source, "source.docx") == ["Cover", "Summary"]
+    mission = completed(json.dumps({"replacements": [
+        {"old": "Cover", "new": "Title"}, {"old": "Summary", "new": "Overview"},
+    ]}))
+    result = edited_output(source, "source.docx", mission)
+    document = Document(io.BytesIO(result))
+    assert document.paragraphs[0].text == "Title"
+    assert document.element.xpath("//w:txbxContent//w:t")[0].text == "Overview"
+
+
+def test_word_box_cannot_be_edited_as_part_of_anchor() -> None:
+    """A fabricated combined target would erase the nested box."""
+    mission = completed(json.dumps({"replacements": [{"old": "CoverSummary", "new": "Title"}]}))
+    with pytest.raises(ValueError, match="invalid or ambiguous"):
+        edited_output(boxed_template("Cover", "Summary"), "source.docx", mission)
+
+
+def test_word_box_review_preserves_legacy_downloads() -> None:
+    """Verify retained reviews using the paragraph boundaries seen by the reviewer."""
+    import hashlib
+    from src.app import verified_office_bytes
+
+    data = boxed_template("Cover", "Summary")
+    digest = hashlib.sha256(data).hexdigest()
+    mission = {"id": "sample", "artifact_format": "docx", "artifact_sha256": digest}
+    for version, other_version, first in [(2, 3, "CoverSummary"), (3, 2, "Cover")]:
+        projection = json.dumps({"artifact_sha256": digest, "paragraphs": [first, "Summary"]})
+        artifact = {"mission_id": "sample", "format": "docx", "sha256": digest,
+                    "raw": base64.b64encode(data).decode(), "review_projection_version": version,
+                    "review_text": projection}
+        assert verified_office_bytes(mission, artifact) == data
+        with pytest.raises(ValueError, match="reviewed text"):
+            verified_office_bytes(mission, {**artifact, "review_projection_version": other_version})
+
+
 def completed(output: str) -> dict:
     """Provide the minimal completed mission shape."""
     return {'status': 'completed', 'prompt': 'Synthetic request', 'steps': [{'output': output}]}
