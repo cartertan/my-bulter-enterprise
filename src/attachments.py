@@ -178,13 +178,44 @@ def main() -> None:
     sys.stdout.write(json.dumps(result))
 
 
-def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False) -> list[str]:
+def _ordered_slide_parts(data: bytes, include_notes: bool) -> list[str]:
+    """Read original part names before python-pptx renumbers slides on collection access."""
+    from pptx import Presentation
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    deck = Presentation(io.BytesIO(data))
+    names = []
+    try:
+        for entry in deck._element.sldIdLst:
+            slide = deck.part.related_part(entry.rId)
+            names.append(str(slide.partname).lstrip("/"))
+            if include_notes:
+                for rel in slide.rels.values():
+                    if rel.reltype == RT.NOTES_SLIDE:
+                        names.append(str(rel.target_part.partname).lstrip("/"))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Cannot establish PowerPoint slide and speaker note order.") from exc
+    return names
+
+
+def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False,
+                      presentation_order: bool = False) -> list[str]:
     """Extract editable text, optionally including speaker bodies for artifact review."""
     extract_text(data, filename)
     paragraphs = []
     with zipfile.ZipFile(io.BytesIO(data)) as source:
-        for name in source.namelist():
+        names = source.namelist()
+        for name in names:
             validate_office_part(name, source.read(name))
+        if presentation_order and Path(filename).suffix.lower() == ".pptx":
+            ordered = _ordered_slide_parts(data, include_notes)
+            # Never silently drop unreferenced material from an edit or its review.
+            expected = {name for name in names if name.endswith(".xml") and (
+                name.startswith("ppt/slides/slide") or (include_notes and name.startswith("ppt/notesSlides/notesSlide")))}
+            if set(ordered) != expected or len(ordered) != len(expected):
+                raise ValueError("PowerPoint slide or speaker note relationships are incomplete or ambiguous.")
+            names = ordered
+        for name in names:
             if name == "word/document.xml" or (name.startswith("ppt/slides/slide") and name.endswith(".xml")):
                 root = ET.fromstring(source.read(name), parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if name.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"

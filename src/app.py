@@ -1610,8 +1610,9 @@ def verified_office_bytes(mission: dict, artifact: dict | None) -> bytes:
     digest = hashlib.sha256(data).hexdigest()
     if digest != artifact.get("sha256") or digest != mission.get("artifact_sha256"):
         raise ValueError("Artifact integrity check failed. Do not use this output.")
+    version = artifact.get("review_projection_version")
     paragraphs = office_paragraphs(data, "artifact." + artifact["format"],
-                                   include_notes=artifact.get("review_projection_version") == 2)
+                                   include_notes=version in (2, 3), presentation_order=version == 3)
     projection = json.dumps({"artifact_sha256": digest, "paragraphs": paragraphs}, ensure_ascii=False)
     if projection != artifact.get("review_text"):
         raise ValueError("The reviewed text does not match the retained Office file.")
@@ -2482,7 +2483,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                             else:
                                 filename = template["filename"]
                                 source_revision = mission["source_revisions"]["attachment"][template["id"]]
-                            paragraphs = office_paragraphs(artifact_bytes, filename, include_notes=True)
+                            ordered = office_edit and Path(filename).suffix.lower() == ".pptx"
+                            paragraphs = office_paragraphs(artifact_bytes, filename, include_notes=True,
+                                                           presentation_order=ordered)
                             artifact_hash = hashlib.sha256(artifact_bytes).hexdigest()
                             handoff_output = json.dumps({"artifact_sha256": artifact_hash, "paragraphs": paragraphs}, ensure_ascii=False)
                             if bounded_output(handoff_output, mission["handoff_budgets"][0])[1]:
@@ -2493,7 +2496,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                             raise ProviderError(str(exc)) from exc
                         artifact = {"id": str(uuid4()), "mission_id": mission["id"], "sha256": artifact_hash,
                                     "format": Path(filename).suffix.lower()[1:],
-                                    "source_revision": source_revision, "review_projection_version": 2,
+                                    "source_revision": source_revision, "review_projection_version": 3 if ordered else 2,
                                     "raw": base64.b64encode(artifact_bytes).decode(), "review_text": handoff_output}
                         if mission.get("compose_presentation"):
                             artifact["image_assets"] = [{"attachment_id": identifier, "filename": image_assets[identifier]["filename"],
@@ -2623,7 +2626,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     preview = {"slides": [{"title": "Preview", "body": "Preview", "speaker_notes": "", "duration_seconds": 1}], "discussion_seconds": 0}
                     await asyncio.to_thread(compose_presentation, preview, [], base64.b64decode(template["raw"]))
                 elif data.attachment_mode in {"reuse_design", "edit"}:
-                    paragraphs = await asyncio.to_thread(office_paragraphs, base64.b64decode(template["raw"]), template["filename"])
+                    paragraphs = await asyncio.to_thread(office_paragraphs, base64.b64decode(template["raw"]),
+                                                         template["filename"], presentation_order=True)
                     for item in attachments:
                         if item["id"] == data.template_id:
                             item["text"] = json.dumps({"editable_paragraphs": paragraphs}, ensure_ascii=False)

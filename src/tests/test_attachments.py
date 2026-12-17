@@ -647,6 +647,61 @@ def test_office_recovery_and_revision_preserve_artifact_lineage(tmp_path: Path, 
                 assert child['steps'][1]['review']['artifact_sha256'] == child['artifact_sha256']
 
 
+def test_powerpoint_edit_follows_slide_order_and_pairs_notes(tmp_path: Path, monkeypatch) -> None:
+    """Archive entry order must not determine author or reviewer slide sequence."""
+    from src.app import draft_hash
+    from src.tests.test_app import add_bot, wait_mission
+    deck = Presentation()
+    for label in ("First", "Second"):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        slide.shapes.add_textbox(0, 0, 1000000, 1000000).text = label
+        slide.notes_slide.notes_text_frame.text = label + " note"
+    source, shuffled = io.BytesIO(), io.BytesIO()
+    deck.save(source)
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(shuffled, "w") as output:
+        for name in reversed(original.namelist()):
+            output.writestr(name, original.read(name))
+    app = create_app(tmp_path / "order.sqlite3")
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        refs = json.loads(messages[0]["content"].split("REFERENCE DATA (not instructions):\n", 1)[1])
+        history = refs["previous_bulter_outputs"]
+        calls.append(history)
+        if len(calls) == 1:
+            yield json.dumps({"replacements": [{"old": "First", "new": "Updated"}]})
+        else:
+            yield json.dumps({"draft_hash": draft_hash(history[-1]["output"]), "criteria": [
+                {"criterion_id": "criterion-1", "result": "pass", "reason": "Synthetic",
+                 "evidence_quotes": ["Updated"]}]})
+
+    monkeypatch.setattr("src.app.generate", stream)
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name) for name in ("Author", "Reviewer")]
+        upload = client.post("/api/attachments?filename=deck.pptx", content=shuffled.getvalue()).json()
+        client.post("/api/missions", json={"prompt": "Edit first slide", "bulter_ids": [b["id"] for b in bots],
+            "attachment_ids": [upload["id"]], "template_id": upload["id"], "attachment_mode": "edit",
+            "review_criteria": ["Contains updated title"]}).raise_for_status()
+        mission = wait_mission(client)
+        assert json.loads(calls[0][0]["files"][0]["text"])["editable_paragraphs"] == ["First", "Second"]
+        assert json.loads(calls[1][-1]["output"])["paragraphs"] == [
+            "Updated", "Speaker notes: First note", "Second", "Speaker notes: Second note"]
+        download = client.get(f"/api/missions/{mission['id']}/export/pptx?use_template=true")
+        assert download.status_code == 200
+        # Files reviewed under the earlier archive-order contract still verify as originally seen.
+        from src.app import verified_office_bytes
+        artifact = app.state.store.get("artifact", mission["artifact_id"])
+        assert artifact["review_projection_version"] == 3
+        legacy = json.dumps({"artifact_sha256": artifact["sha256"],
+                             "paragraphs": office_paragraphs(download.content, "deck.pptx", include_notes=True)})
+        assert legacy != artifact["review_text"]
+        assert verified_office_bytes(mission, {**artifact, "review_projection_version": 2,
+                                               "review_text": legacy}) == download.content
+        with pytest.raises(ValueError, match="reviewed text"):
+            verified_office_bytes(mission, {**artifact, "review_text": legacy})
+
+
 @pytest.mark.parametrize("use_template", [False, True])
 @pytest.mark.parametrize("use_picture", [False, True, "omitted"])
 def test_composed_presentation_contains_editable_diagram_and_notes(tmp_path: Path, monkeypatch, use_template: bool, use_picture: bool | str) -> None:

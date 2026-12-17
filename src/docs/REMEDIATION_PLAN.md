@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### PowerPoint slide order in editing and review — 17 December 2026
+
+- Reversing ZIP entries reversed the slide text shown to an author. New PowerPoint edits and design reuse now follow the deck's slide order and pair each slide with its speaker notes during review. Older review records still verify against their original text order.
+- The regression failed before the fix. All 965 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- In an isolated design reuse mission with simulated agents, slide 12 was moved to the front of the presentation. All 24 title and note entries matched the reopened download in order. The HTTP 200 download matched the reviewed hash and only slide12.xml changed. Visual layout, model judgment and user acceptance remain unverified.
+
 ### Multilingual PowerPoint speaker notes — 17 December 2026
 
 - Escaped Unicode in a presentation outline could stop composition even when the actual slide text and notes fit review. The author now has up to 16,000 escaped characters for the manifest. The complete file text must still fit review. Opting into partial review retains the tighter raw draft limit.
