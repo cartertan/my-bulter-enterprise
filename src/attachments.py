@@ -362,6 +362,8 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
             replacements[old] = new
     except (ValueError, TypeError, KeyError) as exc:
         raise ValueError("The proposed edits are invalid or ambiguous. Ask for JSON replacements targeting unique, exact source paragraphs.") from exc
+    if all(old == new for old, new in replacements.items()):
+        raise ValueError("The proposed edits leave all source text unchanged. Request at least one changed paragraph.")
     # Reuse the package security checks before constructing the replacement copy.
     output = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as destination:

@@ -1382,17 +1382,21 @@ def test_solo_office_guidance_counts_before_generation(tmp_path: Path, monkeypat
 
 @pytest.mark.parametrize('kind', ['docx', 'pptx'])
 @pytest.mark.parametrize("mode,review", [("edit", True), ("edit", False), ("reuse_design", False)])
-def test_ambiguous_edit_stops_before_completion(
-        tmp_path: Path, monkeypatch, kind: str, mode: str, review: bool) -> None:
-    """An ambiguous proposal cannot complete a solo mission or proceed to review."""
+@pytest.mark.parametrize("proposal,error", [
+    ('{"replacements":[{"old":"Original example","new":"first","new":"second"}]}', "invalid or ambiguous"),
+    ('{"replacements":[{"old":"Original example","new":"Original example"}]}', "unchanged"),
+])
+def test_invalid_edit_stops_before_completion(
+        tmp_path: Path, monkeypatch, kind: str, mode: str, review: bool, proposal: str, error: str) -> None:
+    """Ambiguous or unchanged proposals cannot complete or proceed to review."""
     from src.tests.test_app import add_bot, wait_mission
     app = create_app(tmp_path / 'ambiguous-edit.sqlite3')
     calls = []
 
     async def stream(*args, **kwargs):
-        """Simulate a provider emitting duplicate replacement keys."""
+        """Return the proposed edits without a live provider."""
         calls.append(True)
-        yield '{"replacements":[{"old":"Original example","new":"first","new":"second"}]}'
+        yield proposal
 
     monkeypatch.setattr('src.app.generate', stream)
     original = office(kind, 'Original example')
@@ -1410,13 +1414,27 @@ def test_ambiguous_edit_stops_before_completion(
         mission = wait_mission(client)
         assert len(calls) == 1 and mission['status'] == 'failed'
         assert mission['steps'][0]['status'] == 'failed'
-        assert 'invalid or ambiguous' in mission['error']
-        assert 'first' in mission['steps'][0]['output']
+        assert error in mission['error']
+        assert proposal in mission['steps'][0]['output']
         assert client.get(f"/api/missions/{mission['id']}/export/{kind}?use_template=true").status_code == 400
         assert not mission.get('artifact_id')
         assert mission['acceptance_status'] == 'not_assessed'
         assert client.get(f"/api/missions/{mission['id']}/export/{kind}").status_code == 400
         assert base64.b64decode(app.state.store.get('attachment', upload['id'])['raw']) == original
+
+
+def test_mixed_edits_allow_spacing_correction() -> None:
+    """An unchanged paragraph may accompany a genuine spacing correction."""
+    document = Document()
+    document.add_paragraph("Keep")
+    document.add_paragraph("Two  words")
+    source = io.BytesIO()
+    document.save(source)
+    mission = completed(json.dumps({"replacements": [
+        {"old": "Keep", "new": "Keep"}, {"old": "Two  words", "new": "Two words"},
+    ]}))
+    result = edited_output(source.getvalue(), "sample.docx", mission)
+    assert office_paragraphs(result, "sample.docx") == ["Keep", "Two words"]
 
 
 @pytest.mark.parametrize('kind', ['docx', 'pptx'])

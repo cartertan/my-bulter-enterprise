@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Unchanged Office edit proposals — 17 December 2026
+
+- Word and PowerPoint missions now stop before review or export when every proposed replacement repeats the source. Mixed proposals still allow real changes, including spacing corrections.
+- Six regression cases reproduced the defect. After the fix, 972 tests, three JavaScript syntax checks and the 80-file preflight passed.
+- Eight isolated app API runs used simulated author responses across editing and design reuse. Four unchanged proposals blocked export. Four edited files reopened with the requested text and original HTTPS link. Live model quality, browser downloads and user acceptance remain unverified by these checks.
+
 ### PowerPoint slide order in editing and review — 17 December 2026
 
 - Reversing ZIP entries reversed the slide text shown to an author. New PowerPoint edits and design reuse now follow the deck's slide order and pair each slide with its speaker notes during review. Older review records still verify against their original text order.
