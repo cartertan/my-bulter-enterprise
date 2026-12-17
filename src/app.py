@@ -2353,8 +2353,11 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                         continue
                     budget = (mission["section_budgets"][section_index] if mission.get("section_budgets")
                               else mission["handoff_budgets"])[bot_index]
-                    prompt = output_budget_prompt(prompt, budget)
                     guidance = office_author_guidance(mission.get("attachment_mode")) if bot_index == 0 else ""
+                    # Exact edits repeat the old text. Only the resulting file projection goes to review.
+                    proposal_only = bool(guidance) and len(bots) == 2
+                    output_limit = 16000 if proposal_only else budget
+                    prompt = output_budget_prompt(prompt, output_limit)
                     notes = select_memory(
                         memories, bot, cloud, prompt, handoffs, mission.get("required_memory_ids"),
                         ranking_text="\n".join([mission["prompt"], scope, *criteria]), system_suffix=guidance)
@@ -2366,6 +2369,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     step = {"bulter_id": bot["id"], "name": bot["name"], "provider": bot["provider"],
                             "model": bot["model"], "output": "", "status": "running",
                             "handoff_budget": budget}
+                    if proposal_only:
+                        step["proposal_budget"] = output_limit
                     step.update(section_id=f"section-{section_index + 1}", section_scope=scope,
                                 draft_revision=mission.get("resume_attempt", 0) + 1,
                                 source_revision=revision_hash(mission["source_revisions"]), review_state="not_assessed")
@@ -2400,10 +2405,12 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     try:
                         async with aclosing(generate(bot["provider"], bot["model"], system, messages, options=call_options, **auth)) as stream:
                             async for chunk in stream:
-                                step["output"], exceeded = bounded_output(step["output"] + chunk, budget)
-                                step["handoff_budget"] = budget
+                                step["output"], exceeded = bounded_output(step["output"] + chunk, output_limit)
                                 store.put("mission", mission)
                                 if exceeded:
+                                    if proposal_only:
+                                        raise OutputLimitError("The edit proposal exceeded its output allowance. "
+                                                               "Partial output has been kept. Request fewer edits.")
                                     raise OutputLimitError("The response exceeded its reserved handoff budget. "
                                                            "Partial output has been kept; remaining content is missing.")
                     except OutputLimitError as exc:

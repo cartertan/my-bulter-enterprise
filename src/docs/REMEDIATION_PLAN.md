@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Shortening long Office paragraphs — 17 December 2026
+
+- Two-agent edits could stop before review because the proposal repeated the original paragraph. Edit and design reuse authors now have the usual 16,000 escaped-character output limit. The complete edited file text still has to fit the reviewer allowance.
+- Four regression cases failed before the fix. Six now cover valid shortening, oversized file text and oversized proposals across Word and PowerPoint. All 961 tests, three JavaScript checks and the 80-file preflight passed.
+- In two isolated design reuse missions, simulated authors streamed 11,309-character proposals. The edited text fit the 7,903-character handoff allowance. Both HTTP 200 downloads matched their reviewed hashes and contained the requested replacement. Live model limits, rendered layout and user acceptance remain unverified.
+
 ### Timed outline review capacity — 17 December 2026
 
 - Timed missions could reject a valid brief by combining author examples, reviewer instructions and app findings in one estimate. New missions and revisions now budget each role separately. The reviewer retains space for timing and layout checks, with additional space for citation findings when enabled.

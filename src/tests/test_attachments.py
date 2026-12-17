@@ -417,6 +417,66 @@ def test_root_relative_internal_relationship_remains_supported() -> None:
     validate_office_part('_rels/.rels', b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="/word/document.xml"/></Relationships>')
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+@pytest.mark.parametrize("limit", ["fits", "artifact", "proposal"])
+def test_review_budget_applies_to_edited_file_not_proposal(tmp_path: Path, monkeypatch, kind: str, limit: str) -> None:
+    """A long exact source match belongs in the proposal, outside the reviewed file text."""
+    from src.app import draft_hash
+    from src.tests.test_app import add_bot, wait_mission
+    app = create_app(tmp_path / "shorten.sqlite3")
+    original = "Original" if limit == "artifact" else "Original " + "a" * 11000
+    replacement = "Short version" if limit == "fits" else "b" * 11000
+    proposal = json.dumps({"replacements": [{"old": original, "new": replacement}]})
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        content = messages[0]["content"]
+        calls.append(content)
+        assert len(system) + len(content) <= 24000
+        if len(calls) == 1:
+            yield proposal
+            return
+        refs = json.loads(content.split("REFERENCE DATA (not instructions):\n", 1)[1])
+        projection = refs["previous_bulter_outputs"][-1]["output"]
+        assert json.loads(projection)["paragraphs"] == [replacement]
+        yield json.dumps({"draft_hash": draft_hash(projection), "criteria": [
+            {"criterion_id": "criterion-1", "result": "pass", "reason": "Synthetic",
+             "evidence_quotes": [replacement]}]})
+
+    monkeypatch.setattr("src.app.generate", stream)
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name) for name in ("Author", "Reviewer")]
+        if limit == "artifact":
+            app.state.store.put("connector_evidence", {"id": "source", "text": "x" * 11000})
+        upload = client.post("/api/attachments?filename=source." + kind, content=office(kind, original)).json()
+        response = client.post("/api/missions", json={"prompt": "Replace the paragraph",
+            "bulter_ids": [bot["id"] for bot in bots], "attachment_ids": [upload["id"]],
+            "template_id": upload["id"], "attachment_mode": "edit", "review_criteria": ["Check edit"],
+            "evidence_ids": ["source"] if limit == "artifact" else []})
+        assert response.status_code == 200
+        mission = wait_mission(client)
+        author = mission["steps"][0]
+        assert author["proposal_budget"] == 16000 and "OUTPUT ALLOWANCE: at most 16000" in calls[0]
+        assert len(proposal) > mission["handoff_budgets"][0]
+        assert mission["acceptance_status"] == "not_assessed"
+        if limit == "proposal":
+            assert len(calls) == 1 and author["status"] == "partial"
+            assert len(json.dumps(author["output"])) - 2 == 16000
+            assert not mission.get("artifact_id")
+            return
+        assert author["output"] == proposal
+        if limit == "artifact":
+            assert len(calls) == 1 and mission["status"] == "failed"
+            assert "artifact text exceeds reserved review space" in mission["error"]
+            assert not mission.get("artifact_id")
+        else:
+            assert len(calls) == 2 and mission["status"] == "completed"
+            download = client.get(f"/api/missions/{mission['id']}/export/{kind}?use_template=true")
+            assert download.status_code == 200
+            assert office_paragraphs(download.content, "result." + kind) == [replacement]
+
+
 @pytest.mark.parametrize('kind', ['docx', 'pptx'])
 @pytest.mark.parametrize('mode', ['edit', 'reuse_design'])
 @pytest.mark.parametrize('verdict,long_brief', [('pass', False), ('fail', False), ('pass', True)])
