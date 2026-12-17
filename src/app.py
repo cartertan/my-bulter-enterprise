@@ -2650,13 +2650,15 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 planned_prompt = timing_prompt(section_prompt(data.prompt, scope), data.duration_budget_seconds, True, data.compose_presentation, data.expected_slide_count, data.exact_duration_seconds, len(data.sections), data.section_slide_counts[section_index] if data.section_slide_counts else None, data.slide_duration_seconds, data.require_picture, data.section_visuals[section_index] if data.section_visuals else "auto")
                 planned_prompt = source_prompt(planned_prompt, register, data.require_source_citations)
                 reviewer_prompt = None
-                if data.attachment_mode in {"reuse_design", "edit"}:
-                    # Count each role's own instructions. Only the reviewer receives the JSON schema.
-                    if len(bots) == 2:
+                if data.duration_budget_seconds is None:
+                    # Untimed authors see a checklist. Only reviewers receive the assessment schema.
+                    guidance = office_author_guidance(data.attachment_mode)
+                    if data.review_criteria:
                         reviewer_prompt = criteria_prompt(
-                            planned_prompt + OFFICE_REVIEW_GUIDANCE, data.review_criteria, "0" * 64)
+                            planned_prompt + (OFFICE_REVIEW_GUIDANCE if guidance else ""),
+                            data.review_criteria, "0" * 64)
                     planned_prompt = criteria_prompt(planned_prompt, data.review_criteria)
-                    planned_prompt += office_author_guidance(data.attachment_mode)
+                    planned_prompt += guidance
                 else:
                     planned_prompt = criteria_prompt(planned_prompt, data.review_criteria, "0" * 64)
                 if data.compose_presentation:
@@ -2816,7 +2818,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 prompt = section_prompt(parent["prompt"], scope) + revision_instruction(feedback)
                 prompt = timing_prompt(prompt, parent.get("duration_budget_seconds"), True, parent.get("compose_presentation", False), parent.get("expected_slide_count"), parent.get("exact_duration_seconds"), len(parent.get("sections", [])), section_slide_target(parent, section_index), parent.get("slide_duration_seconds"), parent.get("require_picture", False), section_visual(parent, section_index))
                 prompt = source_prompt(prompt, parent.get("source_register", []), parent.get("require_source_citations", False))
-                prompt = criteria_prompt(prompt, parent["review_criteria"], None if office_review else "0" * 64)
+                prompt = criteria_prompt(prompt, parent["review_criteria"],
+                                         None if parent.get("duration_budget_seconds") is None else "0" * 64)
                 if parent.get("duration_budget_seconds") is not None:
                     prompt += "x" * 1024
                     if parent.get("sections"):

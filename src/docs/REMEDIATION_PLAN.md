@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Long author profiles in structured reviews — 17 December 2026
+
+- Untimed reference missions and revisions could fail preflight because the app counted reviewer-only instructions against the author. Planning now uses the author's checklist and the reviewer's assessment schema separately.
+- The new valid case failed before the fix. All 954 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- Isolated app checks used a 3,000-character author profile and 6,000-character brief. Both 11,500- and 12,000-character evidence samples reached review. Larger 12,500- and 13,000-character samples stopped before inference. Four simulated fail-then-revise workflows completed within 24,000 characters per call. Acceptance remained unassessed. Timed outlines and live provider limits were outside this check.
+
 ### Two-agent Office review capacity — 17 December 2026
 
 - A long brief with 11,500 characters of connector evidence was rejected before either agent ran. Office preflight now counts the author's edit instructions and the reviewer's assessment instructions separately for new missions and revisions.

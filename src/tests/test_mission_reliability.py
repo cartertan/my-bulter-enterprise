@@ -258,6 +258,45 @@ def test_long_brief_with_optional_notes_reaches_all_reviewers(
         assert all(len(step["memory_ids"]) == int(preference) for step in result["steps"])
 
 
+@pytest.mark.parametrize("length,expected", [(11600, 200), (12600, 400)])
+def test_long_author_profile_uses_own_review_stage(tmp_path: Path, length: int, expected: int) -> None:
+    """Count the reviewer schema only for the reviewer and still enforce the author limit."""
+    from src.app import draft_hash
+    app = create_app(tmp_path / "stages.sqlite3")
+    calls = []
+    draft = "Review pending"
+
+    async def stream(provider, model, system, messages, **kwargs):
+        content = messages[0]["content"]
+        calls.append(len(system) + len(content))
+        assert "SOURCE_END" in content and "BRIEF_END" in content
+        if len(calls) == 1:
+            assert "CURRENT EXECUTION STAGE: REVIEWER." not in content
+            yield draft
+        else:
+            assert "CURRENT EXECUTION STAGE: REVIEWER." in content
+            yield json.dumps({"draft_hash": draft_hash(draft), "criteria": [
+                {"criterion_id": "criterion-1", "result": "pass", "reason": "Synthetic",
+                 "evidence_quotes": [draft]}]})
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        author = client.post("/api/bulters", json={"name": "Author", "role": "Draft",
+            "instructions": "a" * 3000, "provider": "ollama", "model": "test-model"}).json()
+        reviewer = add_bot(client, "Reviewer")
+        app.state.store.put("connector_evidence", {"id": "source", "text": "x" * length + "SOURCE_END"})
+        response = client.post("/api/missions", json={"prompt": "y" * 5990 + "BRIEF_END",
+            "bulter_ids": [author["id"], reviewer["id"]], "evidence_ids": ["source"],
+            "review_criteria": ["Contains status"]})
+        assert response.status_code == expected
+        if expected == 400:
+            assert not calls and not app.state.store.all("mission")
+        else:
+            mission = wait_mission(client)
+            assert len(calls) == 2 and max(calls) <= 24000
+            assert mission["status"] == "completed" and mission["acceptance_status"] == "not_assessed"
+
+
 def test_review_space_rejected_before_inference(tmp_path: Path) -> None:
     """Insufficient review capacity cannot consume a provider call."""
     app = create_app(tmp_path / "test.sqlite3")
