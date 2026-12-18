@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Photo mission recovery — 19 December 2026
+
+- Resume and revision now recheck vision support for models with remaining work before saving a new attempt. A failed check leaves the checkpoint available for retry.
+- The reviewer-only regression reproduced an incorrect HTTP 200 before the fix. A separate two-section API check restarted the app with a simulated text-only reviewer. Recovery returned HTTP 400 without generating or saving an attempt. Restoring simulated vision support reused one step and completed the remaining three.
+- All 1,008 tests, three JavaScript checks and the 80-file preflight passed. These checks cover recovery behavior with synthetic inputs. Live model quality and user acceptance remain separate.
+
 ### Photo mission capability checks — 19 December 2026
 
 - A malformed Ollama response could trigger a server error or incorrectly indicate image support. Each selected model must now report a list of strings containing the exact entry `vision`.

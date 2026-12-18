@@ -2939,7 +2939,14 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             child["section_revision_feedback" if parent.get("sections") else "revision_feedback"] = feedbacks if parent.get("sections") else feedbacks[0]
             for key in ("artifact_id", "artifact_sha256", "artifact_validation", "artifact_format"):
                 child.pop(key, None)
-        elif retained_artifact:
+        if any(item.get("kind") == "image" for item in child.get("attachments", [])):
+            # Local model tags can change between attempts. Each section repeats the
+            # team, so only steps retained in the last section can exempt a recipient.
+            last_start = max(0, len(child.get("sections") or []) - 1) * len(bots)
+            pending = bots[max(0, len(child["steps"]) - last_start):]
+            if pending:
+                await require_vision(pending)
+        if not revise and retained_artifact:
             # Recovery reuses exact bytes, with a new ownership record for the child attempt.
             copied = {**retained_artifact, "id": str(uuid4()), "mission_id": child["id"], "parent_artifact_id": retained_artifact["id"]}
             store.put("artifact", copied)

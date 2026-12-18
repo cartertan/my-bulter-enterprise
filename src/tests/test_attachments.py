@@ -2145,3 +2145,46 @@ def test_composer_preserves_structured_source_uuid_and_unrelated_identifiers() -
     assert identifier in deck.slides[0].notes_slide.notes_text_frame.text
     assert any(run.hyperlink.address == source['source_url'] for shape in deck.slides[0].shapes
                if shape.has_text_frame for paragraph in shape.text_frame.paragraphs for run in paragraph.runs)
+
+
+def test_photo_resume_rechecks_only_pending_recipients(tmp_path: Path, monkeypatch) -> None:
+    """A changed local model must not consume a recovery attempt or receive a photo."""
+    from fastapi import HTTPException
+    from src.providers import ProviderError
+    from src.tests.test_app import add_bot, wait_mission
+
+    app = create_app(tmp_path / "photo-resume.sqlite3")
+    checks, calls = [], []
+
+    async def vision(bots):
+        checks.append([bot["id"] for bot in bots])
+        if len(checks) == 2:
+            raise HTTPException(400, "Reviewer no longer supports vision.")
+
+    async def stream(provider, model, system, messages, **kwargs):
+        calls.append(messages[0]["images"])
+        if len(calls) == 2:
+            raise ProviderError("Synthetic interruption")
+        yield "Synthetic result"
+
+    monkeypatch.setattr("src.app.require_vision", vision)
+    monkeypatch.setattr("src.app.generate", stream)
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        team = [add_bot(client, name)["id"] for name in ("Author", "Reviewer")]
+        photo = io.BytesIO()
+        Image.new("RGB", (64, 64), "blue").save(photo, format="PNG")
+        key = client.post("/api/attachments?filename=sample.png", content=photo.getvalue()).json()["id"]
+        result = client.post("/api/missions", json={"prompt": "Review image", "bulter_ids": team,
+                                                    "attachment_ids": [key]})
+        assert result.status_code == 200
+        parent = wait_mission(client)
+        assert parent["status"] == "failed"
+        url = f"/api/missions/{parent['id']}/resume"
+        assert client.post(url, json={}).status_code == 400
+        assert len(calls) == 2 and app.state.store.count("mission") == 1
+        assert client.post(url, json={}).status_code == 200
+        child = wait_mission(client)
+        assert child["status"] == "completed" and child["reused_step_count"] == 1
+        assert checks == [team, team[1:], team[1:]]
+        assert len(calls) == 3 and calls[2] == calls[0]
