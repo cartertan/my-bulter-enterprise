@@ -2456,12 +2456,14 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     handoff_output = step["output"]
                     office_edit = mission.get("attachment_mode") in {"reuse_design", "edit"}
                     if bot_index == 0 and step["status"] == "completed" and office_edit:
-                        # Solo edits also need an exportable proposal before reporting success.
+                        # A timeout or cancellation during validation must leave this step unfinished.
+                        step["status"] = "running"
                         template = store.get("attachment", mission["template_id"])
                         try:
                             artifact_bytes = await asyncio.to_thread(
                                 edited_output, base64.b64decode(template["raw"]), template["filename"],
                                 {"status": "completed", "steps": [step]})
+                            step["status"] = "completed"
                         except ValueError as exc:
                             step["status"] = "failed"
                             raise ProviderError(str(exc)) from exc
@@ -2789,8 +2791,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             if any(eligible.get(note_id) != revision for note_id, revision in step["memory_revisions"].items()):
                 raise HTTPException(409, "Previously used memory changed or permission was revoked. Start a new mission.")
         retained = []
-        # A solo proposal can be interrupted during file validation. Always regenerate it.
-        if not solo_retry:
+        # Older interrupted edits may mark the proposal complete without a file.
+        # Never hand raw replacement JSON to an Office reviewer on recovery.
+        if not solo_retry and not (office_review and not parent.get("artifact_id")):
             for step in parent["steps"]:
                 if step["status"] != "completed":
                     break

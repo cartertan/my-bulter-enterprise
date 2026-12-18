@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Interrupted Office validation — 18 December 2026
+
+- Cancelling or timing out while building an edited file now leaves the author step unfinished. When older paired edit attempts lack a retained file, recovery reruns the author so the reviewer receives the resulting document text.
+- Four Word and PowerPoint regression cases failed before the fix. All 989 tests, three JavaScript syntax checks and the 80-file preflight passed afterward.
+- An isolated API run stopped a Word design reuse mission during file validation. Resume ran the simulated author again and the reviewer once. The download matched the reviewed hash and reopened with the expected wording. Live model judgment and user acceptance remain unverified.
+
 ### Retry a single-author Office edit — 18 December 2026
 
 - Failed, cancelled or interrupted Word and PowerPoint edits and design reuse missions can rerun the author on the original file. Retry preserves the previous attempt and applies existing source, permission, consent and retry limits.

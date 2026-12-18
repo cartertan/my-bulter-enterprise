@@ -641,7 +641,8 @@ def test_two_agent_office_review_binds_exact_export(
 
 
 @pytest.mark.parametrize('kind', ['docx', 'pptx'])
-@pytest.mark.parametrize('scenario', ['review_interrupted', 'author_invalid', 'revise_failed_review', 'corrupt_projection'])
+@pytest.mark.parametrize('scenario', ['review_interrupted', 'author_invalid', 'revise_failed_review',
+                                      'corrupt_projection', 'validation_timeout', 'legacy_timeout'])
 def test_office_recovery_and_revision_preserve_artifact_lineage(tmp_path: Path, monkeypatch, kind: str, scenario: str) -> None:
     """Recover exact artifacts or create newly reviewed revisions without overwriting history."""
     import hashlib
@@ -669,6 +670,14 @@ def test_office_recovery_and_revision_preserve_artifact_lineage(tmp_path: Path, 
                 {'criterion_id': 'criterion-1', 'result': verdict, 'reason': 'Synthetic review', 'evidence_quotes': ['Revised wording']}]})
 
     monkeypatch.setattr('src.app.generate', stream)
+    if scenario in {'validation_timeout', 'legacy_timeout'}:
+        def interrupt_validation(data: bytes, filename: str, mission: dict) -> bytes:
+            """Interrupt the first file build after the author returned valid JSON."""
+            if len(author_calls) == 1:
+                raise TimeoutError
+            return edited_output(data, filename, mission)
+
+        monkeypatch.setattr('src.app.edited_output', interrupt_validation)
     path = tmp_path / 'office-recovery.sqlite3'
     app = create_app(path)
     with TestClient(app) as client:
@@ -681,6 +690,14 @@ def test_office_recovery_and_revision_preserve_artifact_lineage(tmp_path: Path, 
         assert response.status_code == 200
         original = wait_mission(client)
         assert original['status'] == ('completed_with_issues' if scenario == 'revise_failed_review' else 'failed')
+        if scenario in {'validation_timeout', 'legacy_timeout'}:
+            assert not review_calls and not original.get('artifact_id')
+            if scenario == 'legacy_timeout':
+                # Earlier versions recorded model completion before file validation.
+                original['steps'][0]['status'] = 'completed'
+                app.state.store.put('mission', original)
+            else:
+                assert original['steps'][0]['status'] == 'failed'
         if scenario == 'author_invalid':
             assert original['steps'][0]['status'] == 'failed'
             assert 'artifact_id' not in original
