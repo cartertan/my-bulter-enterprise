@@ -143,6 +143,30 @@ def test_photo_normalized_and_limits() -> None:
         parse(b'not an image', 'fake.png')
 
 
+def test_upload_limit_does_not_load_previous_files(tmp_path: Path, monkeypatch) -> None:
+    """Count only attachment records and keep the last slot usable without loading old files."""
+    app = create_app(tmp_path / "quota.sqlite3")
+    store = app.state.store
+    store.put_many("attachment", [{"id": str(i), "raw": "U2FtcGxl"} for i in range(199)])
+    store.put("document", {"id": "unrelated"})
+    read_all = store.all
+
+    def guard(kind: str) -> list[dict]:
+        """A quota check must not materialize the stored binary payloads."""
+        assert kind != "attachment"
+        return read_all(kind)
+
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        monkeypatch.setattr(store, "all", guard)
+        upload = client.post("/api/attachments?filename=last.txt", content=b"Last available slot")
+        assert upload.status_code == 200
+        assert store.get("attachment", upload.json()["id"])["text"] == "Last available slot"
+        denied = client.post("/api/attachments?filename=extra.txt", content=b"Over limit")
+        assert denied.status_code == 400 and "200-attachment" in denied.json()["detail"]
+        assert len(read_all("attachment")) == 200
+
+
 def test_attachment_mission_flow(tmp_path: Path, monkeypatch) -> None:
     """Selected references reach inference, persist on the mission, never become memory."""
     observed = []

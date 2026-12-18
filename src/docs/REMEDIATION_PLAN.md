@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Attachment quota checks — 19 December 2026
+
+- Uploads now count stored attachments using the SQLite index. Previously, each upload loaded and decoded every saved attachment just to check the 200-file limit.
+- With 199 synthetic records containing 256 KiB each, peak Python allocations for the count fell from 104,416,069 to 1,823 bytes in one local comparison. This measures the quota check alone.
+- Two simultaneous app API uploads competed for the last slot. One succeeded and one received HTTP 400, leaving exactly 200 records. The regression failed before the fix. All 1,001 tests, three JavaScript checks and the 80-file preflight passed afterward.
+
 ### Image integrity during generation — 18 December 2026
 
 - The app checks selected images against their submission fingerprints before each model call and again before embedding them in a presentation. A changed or missing image stops the mission.

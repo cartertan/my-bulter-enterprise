@@ -52,7 +52,7 @@ def install_attachment_routes(app, store) -> None:
         if not raw or len(raw) > MAX_UPLOAD:
             raise HTTPException(400, "Choose a nonempty file up to 10 MB.")
         async with lock:
-            if len(store.all("attachment")) >= 200:
+            if store.count("attachment") >= 200:
                 raise HTTPException(400, "This instance has reached its 200-attachment storage limit.")
             try:
                 result = await asyncio.to_thread(subprocess.run, [sys.executable, "-m", "src.attachments", filename],
