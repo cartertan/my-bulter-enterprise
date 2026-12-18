@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Recovering a failed PowerPoint save — 18 December 2026
+
+- The author step now stays open until the app saves the presentation and its review text. Recovery rebuilds a missing deck even when an older attempt marked the outline complete.
+- Two regression cases reproduced the failure. All 991 tests, three JavaScript syntax checks and the 80-file preflight passed afterward.
+- An isolated API check interrupted composition, restarted the app and resumed the mission with simulated agents. The reviewer ran once after the rebuild. The download matched the reviewed hash and reopened with the expected body and speaker notes. Visual layout, live model judgment and user acceptance remain unverified.
+
 ### Interrupted Office validation — 18 December 2026
 
 - Cancelling or timing out while building an edited file now leaves the author step unfinished. When older paired edit attempts lack a retained file, recovery reruns the author so the reviewer receives the resulting document text.

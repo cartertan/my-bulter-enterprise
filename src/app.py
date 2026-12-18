@@ -2472,6 +2472,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                         mission.get("compose_presentation")
                         or (len(bots) == 2 and office_edit)
                     ):
+                        # The author checkpoint includes the saved file and its review text.
+                        step["status"] = "running"
                         try:
                             if mission.get("compose_presentation"):
                                 outline = parse_presentation_outline(step["output"])
@@ -2512,6 +2514,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                         store.put("artifact", artifact)
                         mission.update(artifact_id=artifact["id"], artifact_sha256=artifact_hash, artifact_format=artifact["format"],
                                        artifact_validation="package_and_text_only; render review pending")
+                        step["status"] = "completed"
                     if bot_index == 0 and mission.get("duration_budget_seconds") is not None:
                         step["timing_check"] = validate_timing(step["output"], mission["duration_budget_seconds"], step["status"] == "completed", section_slide_target(mission, section_index) if mission.get("sections") else mission.get("expected_slide_count"), None if mission.get("sections") else mission.get("exact_duration_seconds"), mission.get('slide_duration_seconds'))
                     if bot_index == 0 and mission.get("require_source_citations"):
@@ -2791,9 +2794,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             if any(eligible.get(note_id) != revision for note_id, revision in step["memory_revisions"].items()):
                 raise HTTPException(409, "Previously used memory changed or permission was revoked. Start a new mission.")
         retained = []
-        # Older interrupted edits may mark the proposal complete without a file.
-        # Never hand raw replacement JSON to an Office reviewer on recovery.
-        if not solo_retry and not (office_review and not parent.get("artifact_id")):
+        # Older attempts may mark a proposal or outline complete before saving the file.
+        needs_file = office_review or parent.get("compose_presentation")
+        if not solo_retry and (not needs_file or parent.get("artifact_id")):
             for step in parent["steps"]:
                 if step["status"] != "completed":
                     break

@@ -1278,6 +1278,63 @@ def test_composition_reserves_template_footer_band() -> None:
         assert all(s.top + s.height <= citations.top for s in slide.shapes if s.top < citations.top)
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_composition_retries_after_artifact_write_failure(tmp_path: Path, monkeypatch, legacy: bool) -> None:
+    """Review the rebuilt slide text after a failed save, never the raw outline."""
+    import hashlib
+    from src.tests.test_app import add_bot, wait_mission
+
+    app = create_app(tmp_path / "retry-deck.sqlite3")
+    save = app.state.store.put
+    events = []
+
+    def save_once_recovered(kind: str, record: dict):
+        """Simulate an unavailable artifact store on the first attempt."""
+        if kind == "artifact" and "write failed" not in events:
+            events.append("write failed")
+            raise OSError("Synthetic write failure")
+        return save(kind, record)
+
+    async def stream(provider, model, system, messages, **kwargs):
+        """Return an outline or review the resulting file text."""
+        if "TimedSlide" in kwargs["options"]["response_schema"].get("$defs", {}):
+            events.append("author")
+            yield json.dumps({"slides": [{"slide_id": "slide-1", "title": "Approval", "body": "Check consent",
+                              "speaker_notes": "Explain consent", "duration_seconds": 60,
+                              "flow_steps": ["Ask", "Confirm"]}], "discussion_seconds": 0})
+        else:
+            events.append("reviewer")
+            refs = json.loads(messages[0]["content"].split("REFERENCE DATA (not instructions):\n", 1)[1])
+            projection = refs["previous_bulter_outputs"][-1]["output"]
+            assert "Speaker notes: Explain consent" in json.loads(projection)["paragraphs"]
+            yield json.dumps({"draft_hash": hashlib.sha256(projection.encode()).hexdigest(), "criteria": [
+                {"criterion_id": "criterion-1", "result": "pass", "reason": "Covered", "evidence_quotes": ["Check consent"]}]})
+
+    monkeypatch.setattr(app.state.store, "put", save_once_recovered)
+    monkeypatch.setattr("src.app.generate", stream)
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        team = [add_bot(client, name)["id"] for name in ("Author", "Reviewer")]
+        client.post("/api/missions", json={"prompt": "Show consent", "bulter_ids": team,
+                    "duration_budget_seconds": 120, "review_criteria": ["Check consent"],
+                    "compose_presentation": True}).raise_for_status()
+        parent = wait_mission(client)
+        assert parent["status"] == "failed" and not parent.get("artifact_id")
+        assert events == ["author", "write failed"]
+        if legacy:
+            parent["steps"][0]["status"] = "completed"
+            save("mission", parent)
+        else:
+            assert parent["steps"][0]["status"] == "failed"
+        client.post(f"/api/missions/{parent['id']}/resume", json={}).raise_for_status()
+        child = wait_mission(client)
+        assert events == ["author", "write failed", "author", "reviewer"]
+        assert child["status"] == "completed" and child["acceptance_status"] == "not_assessed"
+        download = client.get(f"/api/missions/{child['id']}/export/pptx")
+        assert download.status_code == 200
+        assert hashlib.sha256(download.content).hexdigest() == child["steps"][1]["review"]["artifact_sha256"]
+
+
 @pytest.mark.parametrize('invalid_duration', [0, -1, True, '60'])
 def test_author_schema_does_not_replace_timing_validation(tmp_path: Path, monkeypatch, invalid_duration) -> None:
     """A provider ignoring grammar still cannot create an invalid timed artifact."""
