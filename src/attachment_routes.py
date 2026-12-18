@@ -33,10 +33,15 @@ async def require_vision(bots: list[dict]) -> None:
             async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
                 response = await client.post("http://127.0.0.1:11434/api/show", json={"model": bot["model"]})
                 response.raise_for_status()
-                if "vision" not in response.json().get("capabilities", []):
+                metadata = response.json()
+                capabilities = metadata.get("capabilities") if isinstance(metadata, dict) else None
+                # Membership in a string or mapping can falsely indicate vision support.
+                if not isinstance(capabilities, list) or not all(isinstance(item, str) for item in capabilities):
+                    raise ValueError("Invalid Ollama capability list.")
+                if "vision" not in capabilities:
                     raise HTTPException(400, "A selected Ollama model does not support vision. Choose a vision model for every Bulter.")
         except (httpx.HTTPError, ValueError, TypeError) as exc:
-            raise HTTPException(400, "Could not verify Ollama vision capability. Check that Ollama is running.") from exc
+            raise HTTPException(400, "Could not verify Ollama vision capability. Check that Ollama is running and the selected model is installed.") from exc
 
 
 def install_attachment_routes(app, store) -> None:

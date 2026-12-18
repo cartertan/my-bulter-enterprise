@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Photo mission capability checks — 19 December 2026
+
+- A malformed Ollama response could trigger a server error or incorrectly indicate image support. Each selected model must now report a list of strings containing the exact entry `vision`.
+- Five regression cases failed before the fix and passed afterward. In an isolated app API check with simulated Ollama responses, two malformed submissions returned HTTP 400 without creating a mission or starting generation. Retrying with valid metadata completed once with the synthetic photo.
+- All 1,007 tests, three JavaScript checks and the 80-file preflight passed. Live model interpretation and final presentation quality remain unassessed by this check.
+
 ### Mission history photo previews — 19 December 2026
 
 - Opening a photo in history now verifies the submitted revision before showing it. Changed or missing photos and legacy missions without a revision show a warning. New uploads retain their existing preview.

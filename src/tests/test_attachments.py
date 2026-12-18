@@ -248,6 +248,28 @@ def test_photo_delivery_and_template_export(tmp_path: Path, monkeypatch) -> None
         assert client.get(preview).status_code == 409
 
 
+@pytest.mark.parametrize("payload", [
+    [], {}, {"capabilities": "no-vision"}, {"capabilities": {"vision": False}},
+    {"capabilities": ["vision", None]},
+])
+def test_invalid_vision_metadata_blocks_photo_mission(monkeypatch, payload) -> None:
+    """Malformed local metadata must neither authorize photos nor cause a server error."""
+    import asyncio
+    import httpx
+    from fastapi import HTTPException
+    from src.attachment_routes import require_vision
+
+    original = httpx.AsyncClient
+    replies = iter([{"capabilities": ["completion", "vision"]}, payload])
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=next(replies)))
+    monkeypatch.setattr("src.attachment_routes.httpx.AsyncClient",
+                        lambda **kwargs: original(transport=transport, **kwargs))
+    bots = [{"provider": "ollama", "model": name} for name in ("author", "reviewer")]
+    with pytest.raises(HTTPException, match="Could not verify") as error:
+        asyncio.run(require_vision(bots))
+    assert error.value.status_code == 400
+
+
 def test_vision_capability_fails_closed(monkeypatch) -> None:
     """A text-only model is rejected before an image inference call."""
     import asyncio
