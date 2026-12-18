@@ -854,13 +854,20 @@ const document = {createElement: () => ({
 })};
 const el = (tag,cls,text) => ({text});
 const panel = document.createElement();
-renderMissionAttachments({id:'past',attachments:[{kind:'image',id:'photo',filename:'test.png'}]},panel);
+const mission = {id:'past',attachments:[{kind:'image',id:'photo',filename:'test.png'}]};
+renderMissionAttachments(mission,panel);
 assert.deepEqual(requests,[]);
 panel.child.open = true;
 panel.child.toggle();
+const opened = panel.child;
+const expanded = new Map([[opened.id, opened]]);
+renderMissionAttachments(mission,panel,expanded);
+assert.equal(panel.child,opened);
+renderMissionAttachments({...mission,id:'other'},panel,expanded);
+assert.notEqual(panel.child,opened);
 setImmediate(() => {
   assert.deepEqual(requests,['/api/missions/past/attachments/photo/preview']);
-  assert.match(panel.child.child.text,/original photo could not be verified/);
+  assert.match(opened.child.text,/original photo could not be verified/);
 });
 """
     subprocess.run(['node', '-e', script], check=True, timeout=10)

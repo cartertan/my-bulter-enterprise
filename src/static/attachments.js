@@ -100,9 +100,16 @@ function attachmentMissionOptions() {
   return {attachment_mode: document.querySelector('#attachment-mode').value, attachment_ids: missionAttachments.map(a => a.id), template_id: document.querySelector('#mission-template').value || null, attachment_cloud_consent: document.querySelector('#attachment-cloud-consent').checked};
 }
 function clearMissionAttachments() { missionAttachments = []; document.querySelector('#attachment-mode').value = 'reference'; drawAttachments(); }
-function renderMissionAttachments(mission, panel) {
+function renderMissionAttachments(mission, panel, expanded = new Map()) {
   for (const item of mission.attachments || []) {
+    // Only reuse an open preview from the same immutable mission snapshot.
+    const id = `mission-${mission.id}-attachment-${item.id}`;
+    if (expanded.has(id)) {
+      panel.append(expanded.get(id));
+      continue;
+    }
     const card = document.createElement('details'); card.className = 'attachment-card';
+    card.id = id;
     const heading = document.createElement('summary'); heading.textContent = `Attachment: ${item.filename}`; card.append(heading);
     if (item.kind === 'image') {
       card.addEventListener('toggle', () => {

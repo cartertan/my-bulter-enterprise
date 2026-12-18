@@ -1,5 +1,10 @@
 ## Mission reliability and artifact delivery remediation
 
+### Inspecting attachments during generation — 19 December 2026
+
+- Automatic updates previously closed the attachment a reader was inspecting every 1.2 seconds. The workspace now keeps expanded cards open for the same mission and attachment. Switching missions creates a separate preview.
+- Headless Chrome displayed a synthetic photo across two automatic updates with one preview request while a simulated agent generated text. The extended regression failed before the change and passed afterward. All 1,008 tests, three JavaScript checks and the 80-file preflight passed. This checks display behavior only.
+
 ### Photo mission recovery — 19 December 2026
 
 - Resume and revision now recheck vision support for models with remaining work before saving a new attempt. A failed check leaves the checkpoint available for retry.

@@ -313,6 +313,9 @@ function standardOfficeDownloadAllowed(mission) {
 function renderDetail() {
   const target = $('#mission-detail');
   const mission = state.missions.find(m => m.id === selectedMission);
+  // Polling updates the step output while the reader may be inspecting a source.
+  const expanded = new Map(Array.from(target.querySelectorAll('details.attachment-card[open]'),
+    card => [card.id, card]));
   target.replaceChildren();
   if (!mission) return;
   const panel = el('div', 'panel');
@@ -492,7 +495,7 @@ function renderDetail() {
   }
   if (mission.review_partial_output) panel.append(el('p', 'help', 'Partial-output review enabled: subsequent Bulters may inspect an incomplete draft.'));
   for (const source of mission.source_register || []) panel.append(el('p', 'help', `Source ${source.source_id}: ${source.title} · ${source.origin} · recorded ${source.recorded_at || 'date unavailable'} · SHA-256 ${source.content_sha256}`));
-  renderMissionAttachments(mission, panel);
+  renderMissionAttachments(mission, panel, expanded);
   if (mission.error) panel.append(el('p', 'error', mission.error));
   for (const [index, step] of mission.steps.entries()) {
     const block = el('div', 'step');
