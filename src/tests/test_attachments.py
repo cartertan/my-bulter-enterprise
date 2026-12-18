@@ -1610,6 +1610,40 @@ def test_retry_failed_solo_office_edit(tmp_path: Path, monkeypatch, mode: str, k
         assert result.status_code == 200 and office_paragraphs(result.content, "result." + kind) == ["After"]
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+@pytest.mark.parametrize("mode", ["edit", "reuse_design", "placeholders"])
+def test_template_download_checks_original_bytes(tmp_path: Path, monkeypatch, kind: str, mode: str) -> None:
+    """Matching visible text cannot authorize a replacement file with a different link."""
+    from src.tests.test_app import add_bot, wait_mission
+
+    async def stream(*args, **kwargs):
+        yield "Updated" if mode == "placeholders" else json.dumps({"replacements": [{"old": "Before", "new": "Updated"}]})
+
+    monkeypatch.setattr("src.app.generate", stream)
+    app = create_app(tmp_path / "source.sqlite3")
+    label = "{{RESPONSE}}" if mode == "placeholders" else "Before"
+    source = linked_office(kind, label, "https://example.com/original")
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        bot = add_bot(client, "Author")
+        key = client.post("/api/attachments?filename=source." + kind, content=source).json()["id"]
+        client.post("/api/missions", json={"prompt": "Update wording", "bulter_ids": [bot["id"]],
+                    "attachment_ids": [key], "template_id": key, "attachment_mode": mode}).raise_for_status()
+        mission = wait_mission(client)
+        assert mission["status"] == "completed"
+        url = f"/api/missions/{mission['id']}/export/{kind}?use_template=true"
+        original = app.state.store.get("attachment", key)
+        changed = linked_office(kind, label, "https://example.com/changed")
+        app.state.store.put("attachment", {**original, "raw": base64.b64encode(changed).decode()})
+        rejected = client.get(url)
+        assert rejected.status_code == 400 and "Office source" in rejected.json()["detail"]
+        app.state.store.put("attachment", original)
+        result = client.get(url)
+        assert result.status_code == 200 and office_paragraphs(result.content, "result." + kind) == ["Updated"]
+        app.state.store.put("mission", {**mission, "source_revisions": {}})
+        assert client.get(url).status_code == 400
+
+
 def test_mixed_edits_allow_spacing_correction() -> None:
     """An unchanged paragraph may accompany a genuine spacing correction."""
     document = Document()

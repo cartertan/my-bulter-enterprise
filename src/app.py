@@ -2056,6 +2056,15 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             "Cache-Control": "no-store", "X-Artifact-SHA256": digest,
             "X-Artifact-Purpose": "inspection-only; acceptance-not-assessed"})
 
+    def verified_template(mission: dict) -> dict:
+        """Bind regenerated Office files to the attachment recorded at submission."""
+        key = mission.get("template_id")
+        expected = mission.get("source_revisions", {}).get("attachment", {}).get(key)
+        attachment = store.get("attachment", key) if key else None
+        if not attachment or not expected or revision_hash(attachment) != expected:
+            raise ValueError("The original Office source is missing, changed or unverifiable. Start a new mission with the original file.")
+        return attachment
+
     @app.get("/api/missions/{identifier}/export/{format_name}")
     async def export_document(identifier: str, format_name: str, use_template: bool = False) -> Response:
         """Return a local editable artifact without sending data to a provider."""
@@ -2126,8 +2135,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             elif mission.get("sections") or mission.get("review_criteria"):
                 raise ValueError("Section drafts and structured reviews require artifact assembly before Office export. Export JSON to inspect all checkpoints.")
             elif use_template:
-                attachment = store.get("attachment", mission.get("template_id", ""))
-                if not attachment or Path(attachment["filename"]).suffix.lower() != "." + format_name:
+                attachment = verified_template(mission)
+                if Path(attachment["filename"]).suffix.lower() != "." + format_name:
                     raise ValueError("Select a matching Office template when creating this mission.")
                 data = await asyncio.to_thread(edited_output if mission.get("attachment_mode") in {"reuse_design", "edit"} else template_output, base64.b64decode(attachment["raw"]), attachment["filename"], mission)
             else:
@@ -2458,8 +2467,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     if bot_index == 0 and step["status"] == "completed" and office_edit:
                         # A timeout or cancellation during validation must leave this step unfinished.
                         step["status"] = "running"
-                        template = store.get("attachment", mission["template_id"])
                         try:
+                            template = verified_template(mission)
                             artifact_bytes = await asyncio.to_thread(
                                 edited_output, base64.b64decode(template["raw"]), template["filename"],
                                 {"status": "completed", "steps": [step]})
@@ -2481,7 +2490,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                                     raise ValueError("The presentation needs at least one explicit flow diagram.")
                                 if mission.get("require_picture") and not any(slide.image_id for slide in outline.slides):
                                     raise ValueError("The presentation requires at least one selected picture.")
-                                composition_template = store.get("attachment", mission["template_id"]) if mission.get("template_id") else None
+                                composition_template = verified_template(mission) if mission.get("template_id") else None
                                 template_bytes = base64.b64decode(composition_template["raw"]) if composition_template else None
                                 image_assets = {item["id"]: {"bytes": base64.b64decode(store.get("attachment", item["id"])["image"], validate=True),
                                                             "filename": item["filename"]}

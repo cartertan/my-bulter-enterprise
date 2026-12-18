@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Verify Office sources before regeneration — 18 December 2026
+
+- A replacement file could keep the same visible wording but change a citation destination. Edits, presentation design reuse and regenerated template downloads now check the stored source against its submission fingerprint. Older missions without that fingerprint require a new mission for regeneration. Saved reviewed files retain their separate verification path.
+- Six regression cases reproduced the defect across Word and PowerPoint. All 998 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- In an isolated app with simulated authors, Chrome showed the source warning for a substituted document. A valid download reopened with the updated wording and original HTTPS destination. This check did not assess citation accuracy or user acceptance.
+
 ### Section consistency rechecks — 18 December 2026
 
 - A completed presentation recheck now distinguishes no detected conflict from an unreadable outline. Neither result starts a revision. The form no longer offers this slide check for completed untimed prose.
