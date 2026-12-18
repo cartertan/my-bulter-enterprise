@@ -1,5 +1,10 @@
 ## Mission reliability and artifact delivery remediation
 
+### Mission history photo previews — 19 December 2026
+
+- Opening a photo in history now verifies the submitted revision before showing it. Changed or missing photos and legacy missions without a revision show a warning. New uploads retain their existing preview.
+- Headless Chrome against the local app displayed the original synthetic image and blocked a substituted image in a second mission with simulated agents. The release check passed 1,002 tests, JavaScript syntax checks and the 80-file source preflight. Model quality and user acceptance remain separate.
+
 ### Attachment quota checks — 19 December 2026
 
 - Uploads now count stored attachments using the SQLite index. Previously, each upload loaded and decoded every saved attachment just to check the 200-file limit.

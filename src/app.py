@@ -2064,6 +2064,21 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             raise ProviderError("A selected image changed or is missing. Start a new mission with the original image.")
         return attachment["image"]
 
+    @app.get("/api/missions/{identifier}/attachments/{attachment_id}/preview")
+    async def mission_photo_preview(identifier: str, attachment_id: str) -> Response:
+        """Only show the photo revision submitted with this mission."""
+        mission = store.get("mission", identifier)
+        if not mission or not any(
+            item.get("id") == attachment_id and item.get("kind") == "image"
+            for item in mission.get("attachments", [])
+        ):
+            raise HTTPException(404, "Photo not found in this mission.")
+        try:
+            data = base64.b64decode(verified_image(mission, attachment_id), validate=True)
+        except (ProviderError, ValueError, KeyError) as exc:
+            raise HTTPException(409, "The original photo could not be verified.") from exc
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
     def verified_template(mission: dict) -> dict:
         """Bind regenerated Office files to the attachment recorded at submission."""
         key = mission.get("template_id")

@@ -38,8 +38,11 @@ for (const selector of ['#duration-budget', '#mission-sections']) {
   $(selector).addEventListener('input', verifyAttachmentApproval);
 }
 
-async function photoPreview(item, target) {
-  const response = await fetch(`/api/attachments/${item.id}/preview`, {headers: {'X-Bulter-Token': token}});
+async function photoPreview(item, target, missionId = null) {
+  const url = missionId === null ? `/api/attachments/${item.id}/preview`
+    : `/api/missions/${missionId}/attachments/${item.id}/preview`;
+  const response = await fetch(url, {headers: {'X-Bulter-Token': token}});
+  if (response.status === 409) throw new Error('The original photo could not be verified.');
   if (!response.ok) throw new Error('Photo preview unavailable.');
   const reader = new FileReader();
   reader.onload = () => { const img = document.createElement('img'); img.src = reader.result; img.alt = item.filename; img.className = 'attachment-photo'; target.append(img); };
@@ -101,7 +104,11 @@ function renderMissionAttachments(mission, panel) {
   for (const item of mission.attachments || []) {
     const card = document.createElement('details'); card.className = 'attachment-card';
     const heading = document.createElement('summary'); heading.textContent = `Attachment: ${item.filename}`; card.append(heading);
-    if (item.kind === 'image') photoPreview(item, card).catch(e => notify(e.message));
+    if (item.kind === 'image') {
+      card.addEventListener('toggle', () => {
+        if (card.open) photoPreview(item, card, mission.id).catch(e => card.append(el('p', 'error', e.message)));
+      }, {once: true});
+    }
     else { const pre = document.createElement('pre'); pre.className = 'attachment-text'; pre.textContent = item.text; card.append(pre); }
     panel.append(card);
   }

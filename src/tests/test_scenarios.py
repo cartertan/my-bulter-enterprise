@@ -836,3 +836,31 @@ assert.deepEqual(render({memory_ids:['one'],eligible_memory_count:2,memory_selec
     node = shutil.which('node')
     assert node, 'Node.js is required for UI regression checks.'
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
+
+
+def test_history_photo_uses_mission_preview_only() -> None:
+    """An unverifiable photo should show an inline warning without fetching live bytes."""
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'attachments.js').read_text()
+    preview = source[source.index('async function photoPreview'):source.index('function drawAttachments')]
+    history = source[source.index('function renderMissionAttachments('):]
+    script = preview + history + """
+const assert = require('node:assert/strict');
+const requests = [], token = 'synthetic';
+const fetch = async url => { requests.push(url); return {status:409, ok:false}; };
+const document = {createElement: () => ({
+  append(child){this.child=child}, addEventListener(event,fn){this[event]=fn}
+})};
+const el = (tag,cls,text) => ({text});
+const panel = document.createElement();
+renderMissionAttachments({id:'past',attachments:[{kind:'image',id:'photo',filename:'test.png'}]},panel);
+assert.deepEqual(requests,[]);
+panel.child.open = true;
+panel.child.toggle();
+setImmediate(() => {
+  assert.deepEqual(requests,['/api/missions/past/attachments/photo/preview']);
+  assert.match(panel.child.child.text,/original photo could not be verified/);
+});
+"""
+    subprocess.run(['node', '-e', script], check=True, timeout=10)

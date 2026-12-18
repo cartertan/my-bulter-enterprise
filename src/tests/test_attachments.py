@@ -233,6 +233,20 @@ def test_photo_delivery_and_template_export(tmp_path: Path, monkeypatch) -> None
         assert response.status_code == 200, response.text
         assert office_paragraphs(response.content, 'edited.docx') == ['Reviewed replacement']
 
+        history = f"/api/missions/{mission['id']}/attachments"
+        preview = f"{history}/{photo['id']}/preview"
+        original = client.get(preview)
+        assert original.status_code == 200
+        assert original.headers['cache-control'] == 'no-store'
+        assert original.content == base64.b64decode(observed[0][0]['images'][0])
+        assert client.get(f"{history}/{template['id']}/preview").status_code == 404
+        source = app.state.store.get('attachment', photo['id'])
+        app.state.store.put('attachment', {**source, 'image': base64.b64encode(b'replacement').decode()})
+        assert client.get(preview).status_code == 409
+        app.state.store.put('attachment', source)
+        app.state.store.put('mission', {**mission, 'source_revisions': {}})
+        assert client.get(preview).status_code == 409
+
 
 def test_vision_capability_fails_closed(monkeypatch) -> None:
     """A text-only model is rejected before an image inference call."""
