@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Retry a single-author Office edit — 18 December 2026
+
+- Failed, cancelled or interrupted Word and PowerPoint edits and design reuse missions can rerun the author on the original file. Retry preserves the previous attempt and applies existing source, permission, consent and retry limits.
+- Four regression cases failed before the fix. All 985 tests, three JavaScript checks and the 80-file preflight passed afterward. Changed sources and duplicate recovery attempts were rejected.
+- In headless Chrome, a simulated author first proposed unchanged text. Retry Office edit produced a download that reopened with the requested Word text. The original failure linked to the retry. Live model quality, desktop rendering and user acceptance remain unverified.
+
 ### Attachment sharing after changing a design — 18 December 2026
 
 - The mission form now clears cloud attachment approval when the selected template, file mode or design-only treatment changes. Submission rechecks these settings. Changing only the length of a timed presentation preserves approval.

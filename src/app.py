@@ -2744,9 +2744,13 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 allowed_status.add('completed')
         if revise and artifact_findings:
             allowed_status.add("completed")
-        office_review = parent.get("attachment_mode") in {"edit", "reuse_design"} and bool(parent.get("review_criteria"))
+        office_edit = parent.get("attachment_mode") in {"edit", "reuse_design"}
+        office_review = office_edit and bool(parent.get("review_criteria"))
+        solo_retry = (office_edit and not revise and len(parent["team"]) == 1
+                      and parent.get("template_id") in parent.get("source_revisions", {}).get("attachment", {}))
         if (parent.get("attempt_kind") == "section_artifact_review" or parent["status"] not in allowed_status
-                or (parent.get("attachment_mode") != "reference" and not office_review) or "source_revisions" not in parent):
+                or (parent.get("attachment_mode") != "reference" and not (office_review or solo_retry))
+                or "source_revisions" not in parent):
             raise HTTPException(409, "This mission has no supported recovery checkpoint. Start a new mission.")
         if revise and (not parent.get("review_criteria")
                        or len(parent["steps"]) != 2 * max(1, len(parent.get("sections", [])))
@@ -2785,10 +2789,12 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             if any(eligible.get(note_id) != revision for note_id, revision in step["memory_revisions"].items()):
                 raise HTTPException(409, "Previously used memory changed or permission was revoked. Start a new mission.")
         retained = []
-        for step in parent["steps"]:
-            if step["status"] != "completed":
-                break
-            retained.append(step)
+        # A solo proposal can be interrupted during file validation. Always regenerate it.
+        if not solo_retry:
+            for step in parent["steps"]:
+                if step["status"] != "completed":
+                    break
+                retained.append(step)
         child = {**parent, "id": str(uuid4()), "parent_mission_id": identifier,
                  "attempt_kind": "revision" if revise else "recovery",
                  "resume_attempt": parent.get("resume_attempt", 0) + 1,

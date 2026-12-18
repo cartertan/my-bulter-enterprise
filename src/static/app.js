@@ -317,12 +317,16 @@ function renderDetail() {
     catch (error) { notify(error.message); }
   }));
   const nextAttempt = renderAttemptLinks(mission, head);
-  if (state.capabilities?.checkpoint_resume && mission.source_revisions && (mission.attachment_mode === 'reference' || (['edit', 'reuse_design'].includes(mission.attachment_mode) && mission.review_criteria?.length))
+  const officeEdit = ['edit', 'reuse_design'].includes(mission.attachment_mode);
+  const soloEdit = officeEdit && mission.team.length === 1 && mission.source_revisions?.attachment?.[mission.template_id];
+  if (state.capabilities?.checkpoint_resume && mission.source_revisions
+      && (mission.attachment_mode === 'reference' || soloEdit || (officeEdit && mission.review_criteria?.length))
       && ['failed', 'cancelled', 'interrupted'].includes(mission.status)
       && (mission.resume_attempt || 0) < 3 && !nextAttempt) {
-    head.append(button('Resume unfinished steps', 'secondary', async () => {
+    head.append(button(soloEdit ? 'Retry Office edit' : 'Resume unfinished steps', 'secondary', async () => {
       const disclosure = mission.cloud
         ? 'This calls cloud providers again and may incur charges. Approve sending the task, attachments, eligible notes and retained outputs to the selected providers?'
+        : soloEdit ? 'Run the local author again on the original Office file? The previous attempt is preserved.'
         : 'Retry unfinished steps using the selected local models? Completed steps are reused; the original attempt is preserved.';
       if (!window.confirm(disclosure)) return;
       try {

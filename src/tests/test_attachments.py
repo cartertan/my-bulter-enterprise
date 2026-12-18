@@ -1494,6 +1494,47 @@ def test_invalid_edit_stops_before_completion(
         assert base64.b64decode(app.state.store.get('attachment', upload['id'])['raw']) == original
 
 
+@pytest.mark.parametrize("mode", ["edit", "reuse_design"])
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+def test_retry_failed_solo_office_edit(tmp_path: Path, monkeypatch, mode: str, kind: str) -> None:
+    """Retry a rejected edit without reuploading or bypassing source checks."""
+    from src.tests.test_app import add_bot, wait_mission
+
+    app = create_app(tmp_path / "retry.sqlite3")
+    calls = []
+
+    async def stream(*args, **kwargs):
+        """Simulate a no-op proposal and then a valid correction."""
+        calls.append(True)
+        yield json.dumps({"replacements": [{"old": "Before", "new": "Before" if len(calls) == 1 else "After"}]})
+
+    monkeypatch.setattr("src.app.generate", stream)
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        bot = add_bot(client, "Author")
+        upload = client.post("/api/attachments?filename=source." + kind, content=office(kind, "Before")).json()
+        key = upload["id"]
+        client.post("/api/missions", json={"prompt": "Replace Before with After", "bulter_ids": [bot["id"]],
+                    "attachment_ids": [key], "template_id": key, "attachment_mode": mode}).raise_for_status()
+        parent = wait_mission(client)
+        assert parent["status"] == "failed" and "unchanged" in parent["error"]
+        retry = f"/api/missions/{parent['id']}/resume"
+        original = app.state.store.get("attachment", key)
+        app.state.store.put("attachment", {**original, "text": "Changed"})
+        denied = client.post(retry, json={})
+        assert denied.status_code == 409 and "Source evidence changed" in denied.json()["detail"]
+        assert len(calls) == 1
+        app.state.store.put("attachment", original)
+        client.post(retry, json={}).raise_for_status()
+        child = wait_mission(client)
+        assert child["parent_mission_id"] == parent["id"] and child["status"] == "completed"
+        assert child["acceptance_status"] == "not_assessed" and len(calls) == 2
+        assert client.post(retry, json={}).status_code == 409
+        assert app.state.store.get("mission", parent["id"])["status"] == "failed"
+        result = client.get(f"/api/missions/{child['id']}/export/{kind}?use_template=true")
+        assert result.status_code == 200 and office_paragraphs(result.content, "result." + kind) == ["After"]
+
+
 def test_mixed_edits_allow_spacing_correction() -> None:
     """An unchanged paragraph may accompany a genuine spacing correction."""
     document = Document()
