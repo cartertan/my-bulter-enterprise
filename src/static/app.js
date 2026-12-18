@@ -19,7 +19,13 @@ function attemptDescription(mission) {
   if (!mission.parent_mission_id) return '';
   const source = `Previous attempt ${mission.parent_mission_id}.`;
   if (mission.attempt_kind === 'revision') return `Revision attempt ${mission.resume_attempt} · ${source} The author and reviewer run again for every scope; the prior attempt is preserved.`;
-  if (mission.attempt_kind === 'recovery') return `Recovery attempt ${mission.resume_attempt} · ${source} Completed steps are reused; unfinished steps restart.`;
+  if (mission.attempt_kind === 'recovery') {
+    const count = mission.reused_step_count;
+    const summary = !Number.isInteger(count) || count < 0 ? 'Step reuse was not recorded.'
+      : count === 0 ? 'No steps were reused.'
+      : `Reused ${count} completed step${count === 1 ? '' : 's'}.`;
+    return `Recovery attempt ${mission.resume_attempt} · ${source} ${summary}`;
+  }
   // Older saved attempts lack an explicit kind; do not infer whether steps were reused.
   return `Follow-up attempt ${mission.resume_attempt} · ${source} See the recorded steps for execution details.`;
 }
@@ -327,7 +333,7 @@ function renderDetail() {
       const disclosure = mission.cloud
         ? 'This calls cloud providers again and may incur charges. Approve sending the task, attachments, eligible notes and retained outputs to the selected providers?'
         : soloEdit ? 'Run the local author again on the original Office file? The previous attempt is preserved.'
-        : 'Retry unfinished steps using the selected local models? Completed steps are reused; the original attempt is preserved.';
+        : 'Resume with the selected local models? If a required file was never saved, the author will run again. The original attempt is preserved.';
       if (!window.confirm(disclosure)) return;
       try {
         const child = await api(`missions/${mission.id}/resume`, 'POST', {
@@ -491,6 +497,9 @@ function renderDetail() {
     const block = el('div', 'step');
     const title = el('div', 'step-head');
     title.append(el('strong', '', `${index + 1}. ${step.section_scope ? step.section_id + ' · ' : ''}${step.name}`), el('small', '', `${labels[step.provider]} / ${step.model}`), el('span', `badge ${step.status === 'partial' ? 'cloud' : ''}`, missionStatusLabel(step.status)));
+    if (mission.attempt_kind === 'recovery' && index < mission.reused_step_count) {
+      title.append(el('span', 'badge', 'Reused from previous attempt'));
+    }
     const permitted = step.eligible_memory_count == null ? '' : ` of ${step.eligible_memory_count} permitted`;
     block.append(title, el('p', 'help', `Selected notes · ${step.memory_ids.length}${permitted}${step.memory_selection ? ' · ' + step.memory_selection : ''}`));
     for (const note of step.memory_provenance || []) block.append(el('p', 'help', `${note.title} · ${note.category} · ${note.source_path || 'Local memory'} · SHA-256 ${note.revision}`));

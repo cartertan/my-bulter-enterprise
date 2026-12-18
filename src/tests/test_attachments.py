@@ -1329,6 +1329,7 @@ def test_composition_retries_after_artifact_write_failure(tmp_path: Path, monkey
         client.post(f"/api/missions/{parent['id']}/resume", json={}).raise_for_status()
         child = wait_mission(client)
         assert events == ["author", "write failed", "author", "reviewer"]
+        assert child["reused_step_count"] == 0
         assert child["status"] == "completed" and child["acceptance_status"] == "not_assessed"
         download = client.get(f"/api/missions/{child['id']}/export/pptx")
         assert download.status_code == 200

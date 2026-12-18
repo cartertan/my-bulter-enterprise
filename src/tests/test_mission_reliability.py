@@ -367,6 +367,7 @@ def test_resume_after_restart_preserves_history_and_skips_completed(tmp_path: Pa
         assert child["status"] == "completed"
         assert child["parent_mission_id"] == original["id"]
         assert child["steps"][0] == original["steps"][0]
+        assert child["reused_step_count"] == 1
         assert len(calls) == 1
         assert fresh.state.store.get("mission", original["id"]) == original
         assert client.post(f"/api/missions/{original['id']}/resume", json={}).status_code == 409
@@ -516,6 +517,7 @@ def test_sections_isolate_handoffs_and_resume_from_exact_checkpoint(tmp_path: Pa
         child = wait_mission(client)
         assert child['status'] == 'completed' and len(recovered_calls) == 1
         assert child['steps'][:3] == original['steps'][:3]
+        assert child['reused_step_count'] == 3
         assert child['steps'][3]['draft_revision'] == 2
         assert child['steps'][3]['source_revision'] == original['steps'][3]['source_revision']
         assert child['steps'][3]['review_state'] == 'not_assessed'

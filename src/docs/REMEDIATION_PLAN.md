@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Accurate recovery history — 18 December 2026
+
+- Mission history now shows how many steps recovery actually reused and labels those steps. Older recoveries without a count say reuse was not recorded. The local confirmation explains when a missing file requires the author to run again.
+- Six extended regressions failed before the fix. All 991 tests, three JavaScript syntax checks and the 80-file preflight passed afterward.
+- Headless Chrome resumed an isolated mission after a simulated reviewer failure. Only the reviewer ran again. The form showed one reused step and marked only the author. This verifies execution history, not model quality or user acceptance.
+
 ### Recovering a failed PowerPoint save — 18 December 2026
 
 - The author step now stays open until the app saves the presentation and its review text. Recovery rebuilds a missing deck even when an older attempt marked the outline complete.
