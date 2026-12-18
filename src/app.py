@@ -2743,10 +2743,16 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
         if not parent:
             raise HTTPException(404, "Mission not found.")
         allowed_status = {"completed_with_issues"} if revise else {"failed", "cancelled", "interrupted"}
-        if revise and parent['status'] == 'completed' and parent.get('sections'):
+        if revise and not artifact_findings and parent['status'] == 'completed' and parent.get('sections'):
             # Recompute from retained drafts; saved PASS and stale findings are not authority.
-            if validate_section_consistency(parent).get('state') == 'needs_revision':
-                allowed_status.add('completed')
+            if parent.get("duration_budget_seconds") is None:
+                raise HTTPException(409, "Consistency rechecks require timed presentation sections.")
+            consistency = validate_section_consistency(parent).get("state")
+            if consistency == "no_signal":
+                raise HTTPException(409, "No supported conflict was detected across the sections. No revision was started.")
+            if consistency != "needs_revision":
+                raise HTTPException(409, "Could not verify the saved section outlines. Check the drafts before starting a new mission.")
+            allowed_status.add('completed')
         if revise and artifact_findings:
             allowed_status.add("completed")
         office_edit = parent.get("attachment_mode") in {"edit", "reuse_design"}

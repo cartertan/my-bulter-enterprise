@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Section consistency rechecks — 18 December 2026
+
+- A completed presentation recheck now distinguishes no detected conflict from an unreadable outline. Neither result starts a revision. The form no longer offers this slide check for completed untimed prose.
+- Five regression cases failed before the change. All 992 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- Headless Chrome rechecked a completed two-section mission in the isolated app. The form reported no supported conflict, kept the original history and made no additional model calls. The agents were simulated. The check does not establish factual accuracy or user acceptance.
+
 ### Accurate recovery history — 18 December 2026
 
 - Mission history now shows how many steps recovery actually reused and labels those steps. Older recoveries without a count say reuse was not recorded. The local confirmation explains when a missing file requires the author to run again.

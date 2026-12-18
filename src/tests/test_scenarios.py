@@ -571,6 +571,32 @@ check(null,'Granite 4.2 or 4.1 (30B)','Connection unavailable');
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
 
 
+def test_consistency_recheck_requires_timed_sections() -> None:
+    """Untimed prose has no slide outline to recheck, but can still be revised."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    controls = source[source.index('if (state.capabilities?.draft_revision'):source.index('if (state.capabilities?.combined_section_outline')]
+    script = """
+const assert = require('node:assert/strict');
+const button = label => label, nextAttempt = null;
+const state = {capabilities:{draft_revision:true, completed_section_recheck:true, section_revision:true}};
+function render(status, duration_budget_seconds) {
+  const mission = {status, duration_budget_seconds, sections:['first'], review_criteria:['check'], steps:[{},{}]};
+  const labels = [], head = {append(label){labels.push(label)}};
+""" + controls + """
+  return labels;
+}
+assert.deepEqual(render('completed', null), []);
+assert.deepEqual(render('completed', 60), ['Recheck consistency and revise sections']);
+assert.deepEqual(render('completed_with_issues', null), ['Revise all sections and review again']);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, timeout=15)
+
+
 def test_section_review_button_respects_source_attempt_limit() -> None:
     """Keep inspection available when the API would reject a fourth local review."""
     import shutil

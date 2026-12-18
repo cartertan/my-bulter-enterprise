@@ -347,7 +347,8 @@ function renderDetail() {
   if (mission.attempt_kind === 'section_artifact_review') renderSectionRecovery(mission, head);
   if (state.capabilities?.draft_revision && mission.attempt_kind !== 'section_artifact_review'
       && (mission.status === 'completed_with_issues' || (mission.status === 'completed'
-          && mission.sections?.length && state.capabilities?.completed_section_recheck))
+          && mission.sections?.length && mission.duration_budget_seconds != null
+          && state.capabilities?.completed_section_recheck))
       && (!mission.sections?.length || state.capabilities?.section_revision)
       && mission.review_criteria?.length && mission.steps.length === 2 * Math.max(1, mission.sections?.length || 0)
       && (mission.revision_round || 0) < 2 && (mission.resume_attempt || 0) < 3

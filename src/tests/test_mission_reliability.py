@@ -3240,7 +3240,14 @@ def test_cross_section_conflicts_block_assembly_and_revise_with_paired_evidence(
         assert app.state.store.get('mission', parent['id']) == parent
         assert client.get(f"/api/missions/{child['id']}/outline/pptx").status_code == 200
         calls_before = state['calls']
-        assert client.post(f"/api/missions/{child['id']}/revise", json={}).status_code == 409
+        recheck = client.post(f"/api/missions/{child['id']}/revise", json={})
+        assert recheck.status_code == 409 and "No supported conflict" in recheck.json()["detail"]
+        assert app.state.store.get('mission', child['id']) == child
+        # A stale clean result must not mask a draft that can no longer be parsed.
+        broken = {**child, "steps": [{**child["steps"][0], "output": "invalid"}, *child["steps"][1:]]}
+        app.state.store.put("mission", broken)
+        invalid = client.post(f"/api/missions/{child['id']}/revise", json={})
+        assert invalid.status_code == 409 and "Could not verify" in invalid.json()["detail"]
         assert client.post(f"/api/missions/{parent['id']}/revise", json={}).status_code == 409
         assert state['calls'] == calls_before
 
