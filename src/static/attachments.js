@@ -12,6 +12,32 @@ attachmentSection.innerHTML = `<label for="mission-files">Files & photos for thi
 <label class="check"><input id="attachment-cloud-consent" type="checkbox"><span>I approve sending these documents, filenames and derived results to the cloud providers selected for this mission. Photos currently remain local.</span></label>`;
 document.querySelector('#run-mission').before(attachmentSection);
 
+// A design-only deck can become a text reference without a file being added or removed.
+const attachmentApproval = document.querySelector('#attachment-cloud-consent');
+let approvedAttachmentScope = null;
+function attachmentScope() {
+  const template = $('#mission-template').value;
+  const timedSections = state.capabilities?.section_checkpoints && $('#mission-sections').value.trim()
+    && state.capabilities?.timing_validation && $('#duration-budget').value;
+  const composed = state.capabilities?.presentation_composition && $('#compose-presentation').checked;
+  return JSON.stringify([$('#attachment-mode').value, template, Boolean(template && (composed || timedSections))]);
+}
+function verifyAttachmentApproval() {
+  if (attachmentApproval.checked && approvedAttachmentScope !== attachmentScope()) {
+    attachmentApproval.checked = false;
+    notify('File usage changed. Review attachment sharing before starting a cloud mission.');
+  }
+}
+attachmentApproval.addEventListener('change', () => {
+  approvedAttachmentScope = attachmentApproval.checked ? attachmentScope() : null;
+});
+for (const selector of ['#attachment-mode', '#mission-template', '#compose-presentation']) {
+  $(selector).addEventListener('change', verifyAttachmentApproval);
+}
+for (const selector of ['#duration-budget', '#mission-sections']) {
+  $(selector).addEventListener('input', verifyAttachmentApproval);
+}
+
 async function photoPreview(item, target) {
   const response = await fetch(`/api/attachments/${item.id}/preview`, {headers: {'X-Bulter-Token': token}});
   if (!response.ok) throw new Error('Photo preview unavailable.');
@@ -67,6 +93,7 @@ document.querySelector('#mission-files').addEventListener('change', async event 
 });
 function attachmentMissionOptions() {
   if (attachmentsUploading) throw new Error('Wait for uploads to finish before starting the mission.');
+  verifyAttachmentApproval();
   return {attachment_mode: document.querySelector('#attachment-mode').value, attachment_ids: missionAttachments.map(a => a.id), template_id: document.querySelector('#mission-template').value || null, attachment_cloud_consent: document.querySelector('#attachment-cloud-consent').checked};
 }
 function clearMissionAttachments() { missionAttachments = []; document.querySelector('#attachment-mode').value = 'reference'; drawAttachments(); }

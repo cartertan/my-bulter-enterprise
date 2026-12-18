@@ -388,6 +388,49 @@ assert.equal(renderAttemptLinks(middle,{append(){assert.fail('stale link')}}),un
     subprocess.run([node, '-e', script], check=True, capture_output=True, timeout=15)
 
 
+def test_attachment_approval_tracks_design_scope() -> None:
+    """Switching a design to a reference must not send text under stale consent."""
+    import shutil
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'attachments.js').read_text()
+    scope = source[source.index('const attachmentApproval ='):source.index('async function photoPreview')]
+    options = source[source.index('function attachmentMissionOptions'):source.index('function clearMissionAttachments')]
+    script = """
+const assert = require('node:assert/strict');
+const fields = {}, notify = () => {}, missionAttachments = [{id:'deck'}], attachmentsUploading = false;
+const $ = key => fields[key] ??= {value:'', checked:false, addEventListener(name, fn){this[name]=fn}};
+const document = {querySelector:$};
+const state = {capabilities:{presentation_composition:true,section_checkpoints:true,timing_validation:true}};
+""" + scope + options + """
+function approve(){
+  attachmentApproval.checked=true;
+  attachmentApproval.change();
+  assert.equal(attachmentMissionOptions().attachment_cloud_consent,true);
+}
+const template=$('#mission-template'), compose=$('#compose-presentation');
+template.value='deck'; compose.checked=true;
+approve();
+compose.checked=false; compose.change();
+assert.equal(attachmentApproval.checked,false);
+$('#mission-sections').value='Intro'; $('#duration-budget').value='20';
+approve();
+$('#duration-budget').value='30'; $('#duration-budget').input();
+assert.equal(attachmentApproval.checked,true);
+$('#mission-sections').value=''; $('#mission-sections').input();
+assert.equal(attachmentApproval.checked,false);
+approve();
+template.value='other'; template.change();
+assert.equal(attachmentApproval.checked,false);
+approve();
+$('#attachment-mode').value='edit';
+assert.equal(attachmentMissionOptions().attachment_cloud_consent,false);
+"""
+    node = shutil.which('node')
+    assert node, 'Node.js is required for UI regression checks.'
+    subprocess.run([node, '-e', script], check=True, timeout=15)
+
+
 def test_attachment_batch_recovery() -> None:
     """Check batch validation, overlapping selection prevention and retry after failure."""
     import shutil
@@ -399,6 +442,7 @@ def test_attachment_batch_recovery() -> None:
 const assert = require('node:assert/strict');
 let attachmentsUploading = false, calls = 0, listener;
 const missionAttachments = [], notices = [], token = 'test';
+const verifyAttachmentApproval = () => {};
 const picker = {disabled:false, addEventListener(type,fn){listener=fn}};
 const document = {querySelector:()=>picker};
 const notify = text => notices.push(text), drawAttachments = () => {};

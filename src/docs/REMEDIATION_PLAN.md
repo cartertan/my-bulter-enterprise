@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Attachment sharing after changing a design — 18 December 2026
+
+- The mission form now clears cloud attachment approval when the selected template, file mode or design-only treatment changes. Submission rechecks these settings. Changing only the length of a timed presentation preserves approval.
+- Headless Chrome reproduced stale approval after switching file modes. With the fix, the local form cleared approval for mode changes and when composition or timed sections stopped excluding slide text. A duration change from 20 to 30 minutes retained approval.
+- All 981 tests, three JavaScript checks and the 80-file preflight passed. The browser check used a synthetic template option. It did not send documents to a provider or establish user acceptance.
+
 ### Multi-file attachment recovery — 18 December 2026
 
 - The picker now checks every file size before uploading and pauses new selections during upload. If parsing fails, the form reports how many files were attached and keeps successful uploads for retry.
