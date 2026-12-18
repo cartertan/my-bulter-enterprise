@@ -790,6 +790,52 @@ def test_powerpoint_edit_follows_slide_order_and_pairs_notes(tmp_path: Path, mon
             verified_office_bytes(mission, {**artifact, "review_text": legacy})
 
 
+@pytest.mark.parametrize("compose", [False, True])
+def test_image_substitution_stops_before_review(tmp_path: Path, monkeypatch, compose: bool) -> None:
+    """Replacing a selected image during generation must not change the deck or reviewer input."""
+    from src.tests.test_app import add_bot, wait_mission
+
+    app = create_app(tmp_path / "image-check.sqlite3")
+    calls = []
+
+    async def vision(bots):
+        return None
+
+    async def stream(provider, model, system, messages, **kwargs):
+        calls.append(messages[0]["images"])
+        app.state.store.put("attachment", {**original, "image": replacement["image"]})
+        if compose:
+            yield json.dumps({"slides": [
+                {"slide_id": "flow", "title": "Process", "body": "Check", "speaker_notes": "Check",
+                 "duration_seconds": 30, "flow_steps": ["Start", "Finish"]},
+                {"slide_id": "photo", "title": "Picture", "body": "Blue", "speaker_notes": "Blue",
+                 "duration_seconds": 30, "image_id": original["id"], "image_caption": "Blue sample"},
+            ], "discussion_seconds": 0})
+        else:
+            yield "Blue sample"
+
+    monkeypatch.setattr("src.app.require_vision", vision)
+    monkeypatch.setattr("src.app.generate", stream)
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        team = [add_bot(client, name)["id"] for name in ("Author", "Reviewer")]
+        records = []
+        for color in ("blue", "red"):
+            photo = io.BytesIO()
+            Image.new("RGB", (400, 200), color).save(photo, format="PNG")
+            key = client.post("/api/attachments?filename=sample.png", content=photo.getvalue()).json()["id"]
+            records.append(app.state.store.get("attachment", key))
+        original, replacement = records
+        options = {"compose_presentation": True, "require_picture": True, "duration_budget_seconds": 120,
+                   "review_criteria": ["Check picture"]} if compose else {}
+        client.post("/api/missions", json={"prompt": "Describe the image", "attachment_ids": [original["id"]],
+                    "bulter_ids": team, **options}).raise_for_status()
+        mission = wait_mission(client)
+        assert len(calls) == 1 and calls[0] == [original["image"]]
+        assert mission["status"] == "failed" and "selected image" in mission["error"]
+        assert not mission.get("artifact_id") and mission["acceptance_status"] == "not_assessed"
+
+
 @pytest.mark.parametrize("use_template", [False, True])
 @pytest.mark.parametrize("use_picture", [False, True, "omitted"])
 def test_composed_presentation_contains_editable_diagram_and_notes(tmp_path: Path, monkeypatch, use_template: bool, use_picture: bool | str) -> None:

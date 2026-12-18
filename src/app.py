@@ -2056,6 +2056,14 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             "Cache-Control": "no-store", "X-Artifact-SHA256": digest,
             "X-Artifact-Purpose": "inspection-only; acceptance-not-assessed"})
 
+    def verified_image(mission: dict, key: str) -> str:
+        """Read the same normalized image that was approved at submission."""
+        expected = mission.get("source_revisions", {}).get("attachment", {}).get(key)
+        attachment = store.get("attachment", key)
+        if not attachment or not expected or revision_hash(attachment) != expected:
+            raise ProviderError("A selected image changed or is missing. Start a new mission with the original image.")
+        return attachment["image"]
+
     def verified_template(mission: dict) -> dict:
         """Bind regenerated Office files to the attachment recorded at submission."""
         key = mission.get("template_id")
@@ -2401,7 +2409,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     repair_base = None
                     if bot_index == 0 and (mission.get('revision_feedback') or mission.get('section_revision_feedback')):
                         repair_base = targeted_revision_base(feedback)
-                    images = [store.get("attachment", item["id"])["image"] for item in mission.get("attachments", []) if item["kind"] == "image"]
+                    images = [verified_image(mission, item["id"]) for item in mission.get("attachments", [])
+                              if item["kind"] == "image"]
                     if images:
                         messages[0]["images"] = images
                     # Credentials are a separate call argument, never part of a bot or mission snapshot.
@@ -2492,7 +2501,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                                     raise ValueError("The presentation requires at least one selected picture.")
                                 composition_template = verified_template(mission) if mission.get("template_id") else None
                                 template_bytes = base64.b64decode(composition_template["raw"]) if composition_template else None
-                                image_assets = {item["id"]: {"bytes": base64.b64decode(store.get("attachment", item["id"])["image"], validate=True),
+                                # The author may have taken minutes, so recheck before embedding.
+                                image_assets = {item["id"]: {"bytes": base64.b64decode(verified_image(mission, item["id"]), validate=True),
                                                             "filename": item["filename"]}
                                                 for item in mission.get("attachments", []) if item["kind"] == "image"}
                                 artifact_bytes = compose_presentation(outline.model_dump(), mission.get("source_register", []), template_bytes, image_assets)

@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Image integrity during generation — 18 December 2026
+
+- The app checks selected images against their submission fingerprints before each model call and again before embedding them in a presentation. A changed or missing image stops the mission.
+- Both regression cases reproduced an image substitution reaching the reviewer before the fix. All 1,000 tests, three JavaScript syntax checks and the 80-file preflight passed afterward.
+- A separate isolated API mission used simulated agents to produce a two-slide presentation. Both agents received the same normalized image. The downloaded file matched the reviewed hash and reopened with the expected body, notes and exact image bytes. Visual layout, live model quality and user acceptance remain unverified.
+
 ### Verify Office sources before regeneration — 18 December 2026
 
 - A replacement file could keep the same visible wording but change a citation destination. Edits, presentation design reuse and regenerated template downloads now check the stored source against its submission fingerprint. Older missions without that fingerprint require a new mission for regeneration. Saved reviewed files retain their separate verification path.
