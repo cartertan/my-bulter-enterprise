@@ -970,3 +970,64 @@ let selectedMission, state = {missions:[]};
 })().catch(error => {console.error(error);process.exitCode=1});
 """
     subprocess.run(['node', '-e', script], check=True, timeout=10)
+
+
+def test_submission_id_survives_restart_and_cannot_overwrite_history(tmp_path: Path) -> None:
+    """A lost response can be reconciled by ID without generating a duplicate."""
+    from uuid import uuid4
+
+    path = tmp_path / "submission.sqlite3"
+    calls = []
+
+    async def generate(*args, **kwargs):
+        calls.append(1)
+        yield "Synthetic result"
+
+    app = create_app(path)
+    with TestClient(app) as client, patch("src.app.generate", generate):
+        client.headers["x-bulter-token"] = app.state.csrf
+        body = {"prompt": "Original", "bulter_ids": [add_bot(client)["id"]], "submission_id": str(uuid4())}
+        assert client.post("/api/missions", json={**body, "submission_id": "invalid"}).status_code == 422
+        assert client.post("/api/missions", json=body).status_code == 200
+        assert wait_mission(client)["id"] == body["submission_id"]
+
+    reopened = create_app(path)
+    with TestClient(reopened) as client, patch("src.app.generate", generate):
+        client.headers["x-bulter-token"] = reopened.state.csrf
+        assert client.post("/api/missions", json={**body, "prompt": "Replacement"}).status_code == 409
+        missions = client.get("/api/state").json()["missions"]
+        assert len(missions) == 1 and missions[0]["prompt"] == "Original"
+        assert len(calls) == 1
+
+
+def test_lost_submission_response_matches_only_exact_id() -> None:
+    """Avoid a second POST or a false match against an identical earlier brief."""
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    script = source[source.index('async function submitMission('):source.index('async function init()')] + """
+const assert = require('node:assert/strict');
+const brief = {prompt:'Same task'};
+let requests = [], id, includeMatch = true;
+async function api(path, method='GET', body) {
+  requests.push(method);
+  if (method === 'POST') {
+    id = body.submission_id;
+    throw new TypeError('Interrupted response');
+  }
+  const missions = [{...brief,id:'older'}];
+  if (includeMatch) missions.push({...brief,id});
+  return {missions};
+}
+(async () => {
+  const saved = await submitMission(brief);
+  assert.ok(id);
+  assert.equal(saved.id,id);
+  assert.deepEqual(requests,['POST','GET']);
+  requests = [];
+  includeMatch = false;
+  await assert.rejects(submitMission(brief),/Check mission history/);
+  assert.deepEqual(requests,['POST','GET']);
+})().catch(error => {console.error(error);process.exitCode=1});
+"""
+    subprocess.run(['node', '-e', script], check=True, timeout=10)

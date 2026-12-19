@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Lost submission responses — 19 December 2026
+
+- The composer gives each new mission a unique ID. If the submission response is lost, it checks history once for that exact ID without repeating the request. Reusing an existing ID is rejected even after restart.
+- Headless Chrome discarded a successful submission response. The workspace recovered the result with one submission, one stored mission and one simulated generation call. All 1,013 tests, three JavaScript checks and the 80-file source preflight passed.
+- If the history check fails or the mission is still being prepared, the outcome remains unknown. Check history before retrying. This recovery covers new missions only.
+
 ### Delayed progress responses — 19 December 2026
 
 - Older state responses can no longer overwrite a confirmed mission or a newer progress update in the same browser page.

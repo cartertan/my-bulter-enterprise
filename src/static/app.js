@@ -728,7 +728,7 @@ $('#mission-form').addEventListener('submit', async (event) => {
     if (visuals) sections.section_visuals = visuals.split(',').map(value => value.trim().toLowerCase());
     const requiredNotes = state.capabilities?.required_memory ? {required_memory_ids: [...requiredMemory]} : {};
     if (!approvalTeam) throw new Error('Wait for the team to load before starting.');
-    const mission = await api('missions', 'POST', {...requiredNotes, ...sections, ...reviewCriteria, ...timing, ...exactConstraints, ...sourceCitations, ...composition, ...pictures, prompt: $('#mission-prompt').value, bulter_ids: team, expected_team: JSON.parse(approvalTeam), cloud_consent: $('#cloud-consent').checked, ...partialReview, ...connectorMissionOptions(), ...attachmentMissionOptions()});
+    const mission = await submitMission({...requiredNotes, ...sections, ...reviewCriteria, ...timing, ...exactConstraints, ...sourceCitations, ...composition, ...pictures, prompt: $('#mission-prompt').value, bulter_ids: team, expected_team: JSON.parse(approvalTeam), cloud_consent: $('#cloud-consent').checked, ...partialReview, ...connectorMissionOptions(), ...attachmentMissionOptions()});
     clearConnectorSelection(); clearMissionAttachments(); requiredMemory.clear();
     $('#cloud-consent').checked = false; $('#review-partial-output').checked = false;
     await trackStartedMission(mission);
@@ -747,6 +747,20 @@ $('#mission-form').addEventListener('submit', async (event) => {
     } else renderTeam();
   }
 });
+async function submitMission(body) {
+  // A prompt can be repeated intentionally. Match only this submission, never its text.
+  const id = crypto.randomUUID();
+  try {
+    return await api('missions', 'POST', {...body, submission_id: id});
+  } catch (error) {
+    if (error.status && error.status < 500) throw error;
+    // The server may have started work before the response was lost. Only read back.
+    const snapshot = await api('state').catch(() => null);
+    const saved = snapshot?.missions?.find(mission => mission.id === id);
+    if (saved) return saved;
+    throw new Error('Could not confirm submission. Check mission history before retrying to avoid duplicate work.');
+  }
+}
 async function init() {
   try { await refresh(); await connections(); }
   catch (error) { notify(error.message); }

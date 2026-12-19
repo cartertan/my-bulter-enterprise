@@ -30,7 +30,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator, model_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator, model_validator
 
 from src.image_engine import engine_status
 from src.providers import PROVIDERS, ProviderError, OutputLimitError, discover, generate, is_cloud, is_image_model
@@ -90,6 +90,7 @@ class MissionInput(StrictInput):
     """A bounded ordered handoff, authorized for one specific prompt."""
     prompt: str = Field(min_length=1, max_length=6000)
     bulter_ids: list[str] = Field(min_length=1, max_length=4)
+    submission_id: UUID4 | None = None
     # The composer supplies the ordered destinations shown when approvals were given.
     expected_team: list[tuple[str, str, str]] | None = Field(default=None, min_length=1, max_length=4)
     cloud_consent: bool = False
@@ -2619,6 +2620,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
     async def start_mission(data: MissionInput) -> dict:
         """Serialize mission admission, including awaited preflight checks."""
         async with mission_admission():
+            # Check inside admission so a retry cannot replace an existing attempt.
+            if data.submission_id and store.get("mission", str(data.submission_id)):
+                raise HTTPException(409, "This submission already exists. Check mission history.")
             return await prepare_mission(data)
 
     async def prepare_mission(data: MissionInput) -> dict:
@@ -2743,7 +2747,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             handoff_budgets = section_budgets[0]
         except ProviderError as exc:
             raise HTTPException(400, str(exc)) from exc
-        mission = {"id": str(uuid4()), "prompt": data.prompt, "team": bots, "cloud": cloud,
+        mission = {"id": str(data.submission_id or uuid4()), "prompt": data.prompt, "team": bots, "cloud": cloud,
                    "resume_attempt": 0, "sections": data.sections, "section_slide_counts": data.section_slide_counts, "review_criteria": data.review_criteria, "duration_budget_seconds": data.duration_budget_seconds, "section_budgets": section_budgets,
                    "source_register": register, "require_source_citations": data.require_source_citations,
                    "compose_presentation": data.compose_presentation,
