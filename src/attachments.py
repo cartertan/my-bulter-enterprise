@@ -117,18 +117,22 @@ def parse(data: bytes, filename: str) -> dict:
     return {"kind": "document", "text": text}
 
 
-def _paragraph_runs(root: ET._Element, ns: str) -> Iterator[list[ET._Element]]:
+def _paragraph_runs(root: ET._Element, ns: str, *, placeholders: bool = False) -> Iterator[list[ET._Element]]:
     """Visit each text node once, splitting at nested text box paragraphs."""
     paragraph, text = f"{{{ns}}}p", f"{{{ns}}}t"
+    # Formatting runs may split a marker, but a visible break or tab ends it.
+    # Keep paragraph grouping unchanged for exact edits and stored review hashes.
+    separators = tuple(f"{{{ns}}}{tag}" for tag in ("br", "cr", "tab")) if placeholders else ()
     depth = 0
     nodes = []
-    for event, node in ET.iterwalk(root, events=("start", "end"), tag=(paragraph, text)):
-        if node.tag == paragraph:
+    for event, node in ET.iterwalk(root, events=("start", "end"), tag=(paragraph, text, *separators)):
+        if node.tag == paragraph or node.tag in separators:
             # Neither side of a nested paragraph can share a marker with its content.
             if nodes:
                 yield nodes
                 nodes = []
-            depth += 1 if event == "start" else -1
+            if node.tag == paragraph:
+                depth += 1 if event == "start" else -1
         elif depth and event == "start":
             nodes.append(node)
 
@@ -172,7 +176,7 @@ def template_output(data: bytes, filename: str, mission: dict) -> bytes:
                 root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if suffix == ".docx" else "http://schemas.openxmlformats.org/drawingml/2006/main"
                 changed = False
-                for nodes in _paragraph_runs(root, ns):
+                for nodes in _paragraph_runs(root, ns, placeholders=True):
                     runs = [node.text or "" for node in nodes]
                     matches = list(re.finditer(r"\{\{(?:RESPONSE|REQUEST)\}\}", "".join(runs)))
                     if not matches:
@@ -201,7 +205,7 @@ def template_output(data: bytes, filename: str, mission: dict) -> bytes:
                     content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             destination.writestr(item, content)
     if not count:
-        raise ValueError("Add {{RESPONSE}} to a paragraph or slide text box in the template first.")
+        raise ValueError("Add {{RESPONSE}} to a paragraph or slide text box without a line break or tab inside the marker.")
     return output.getvalue()
 
 

@@ -54,6 +54,21 @@ def boxed_template(outer: str, inner: str) -> bytes:
     return output.getvalue()
 
 
+@pytest.mark.parametrize("kind,separator", [("docx", "\n"), ("docx", "\t"), ("pptx", "\v")])
+def test_template_markers_cannot_span_visible_separators(kind: str, separator: str) -> None:
+    """A hard separator interrupts a marker even when the XML paragraph continues."""
+    broken = "{{RES" + separator + "PONSE}}"
+    filename = "sample." + kind
+    with pytest.raises(ValueError, match="RESPONSE"):
+        template_output(office(kind, broken), filename, completed("Answer"))
+    result = template_output(office(kind, broken + " / {{RESPONSE}}"), filename, completed("Answer"))
+    if kind == "docx":
+        text = Document(io.BytesIO(result)).paragraphs[0].text
+    else:
+        text = Presentation(io.BytesIO(result)).slides[0].shapes[0].text
+    assert text == broken + " / Answer"
+
+
 def test_word_template_keeps_native_line_breaks_and_tabs() -> None:
     """Split markers and adjacent replacements retain spacing in the same styled run."""
     doc = Document()

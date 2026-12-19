@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Interrupted Office placeholders — 20 December 2026
+
+- Word and PowerPoint template exports now leave marker fragments separated by a line break or tab untouched. A formatting change alone can still split a valid marker across runs.
+- Three regression cases failed before the fix. Isolated app checks rejected three templates without an intact response marker before generation. Three templates containing both broken and intact markers exported successfully with simulated generation. Reopening each file confirmed only the intact marker changed.
+- All 1,027 tests, three JavaScript checks and the 80-file preflight passed. These checks cover placeholder replacement, leaving exact paragraph edits and review evidence unchanged.
+
 ### Word template line breaks and tabs — 20 December 2026
 
 - Word placeholder exports now use native line breaks and tabs for inserted requests and responses. The regression covers mixed newline conventions, blank lines, split placeholders and adjacent bold and italic text.
