@@ -162,7 +162,18 @@ def export_mission(mission: dict, format_name: str) -> bytes:
         doc.add_heading("Request", 1)
         doc.add_paragraph(mission["prompt"])
         doc.add_heading("Response", 1)
+        fence = ""
         for line in text.splitlines():
+            # Keep code literal. Turning a shell or Python comment into a heading
+            # removes its leading hash and changes the text copied from Word.
+            marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+            if fence:
+                if marker and marker[1].startswith(fence) and not marker[2].strip():
+                    fence = ""
+                doc.add_paragraph(line)
+                continue
+            if marker and (marker[1][0] == "~" or "`" not in marker[2]):
+                fence = marker[1]
             heading = re.match(r"^(#{1,3})\s+(.+)", line)
             if heading:
                 doc.add_heading(heading[2], len(heading[1]))

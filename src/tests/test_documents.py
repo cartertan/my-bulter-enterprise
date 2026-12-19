@@ -113,6 +113,29 @@ def test_response_slide_provenance_survives_long_labels(name: str, model: str) -
             assert name in notes and model in notes
 
 
+@pytest.mark.parametrize("marker", ["````", "~~~~"])
+def test_word_preserves_fenced_comments_and_resumes_headings(marker: str) -> None:
+    """An embedded shorter fence or a different marker must not end a code sample."""
+    fixture = mission()
+    other = "~~~~" if marker.startswith("`") else "````"
+    sample = [marker + "python", "# Keep this comment", "    value = 1", marker[:3],
+              "## Still literal", other, "### Also literal", "  " + marker + marker[0]]
+    fixture["steps"][0]["output"] = "\n".join(["# Example", *sample, "## Explanation"])
+    paragraphs = Document(io.BytesIO(export_mission(fixture, "docx"))).paragraphs[5:]
+    assert [p.text for p in paragraphs] == ["Example", *sample, "Explanation"]
+    assert paragraphs[0].style.name == "Heading 1"
+    assert paragraphs[-1].style.name == "Heading 2"
+    assert all(p.style.name == "Normal" for p in paragraphs[1:-1])
+
+
+def test_word_keeps_comments_in_unclosed_sample() -> None:
+    """A draft ending inside a code block retains the final comment marker."""
+    fixture = mission()
+    fixture["steps"][0]["output"] = "```sh\n# Last comment"
+    doc = Document(io.BytesIO(export_mission(fixture, "docx")))
+    assert doc.paragraphs[-1].text == "# Last comment"
+
+
 def test_standard_response_retains_normal_page_density() -> None:
     """An ordinary fourteen-line response still fits on one page."""
     fixture = mission()

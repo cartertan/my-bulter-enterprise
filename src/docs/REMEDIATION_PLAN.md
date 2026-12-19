@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Code comments in standard Word downloads — 20 December 2026
+
+- The Word exporter previously stripped leading hash marks from comments in fenced code samples. It now preserves those lines and resumes heading formatting after the matching closing fence.
+- Three regression cases failed before the fix. In isolated Chrome, a simulated mission produced a Word download containing the original comment, indentation and subsequent heading style. LibreOffice also rendered the comment with its hash mark.
+- All 1,023 tests, three JavaScript checks and the 80-file preflight passed. The change covers standard Word exports with backtick or tilde fences. Unfenced Markdown headings retain their existing behavior.
+
 ### PowerPoint footer attribution — 20 December 2026
 
 - Standard PowerPoint exports keep the timestamp visible on every slide. Long or multiline footers now direct readers to speaker notes for the complete Bulter and model names. Short labels retain their original layout.
