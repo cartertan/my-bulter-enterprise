@@ -1,5 +1,10 @@
 ## Mission reliability and artifact delivery remediation
 
+### Selecting draft text during generation — 19 December 2026
+
+- Progress updates now preserve a text selection within one step while output grows. The selection clears when switching missions or when the text through the selection changes. Selections across steps are outside this fix.
+- In headless Chrome with simulated generation, two progress updates previously cleared the selection. Repeating the same check kept “Synthetic draft” selected as the output grew. All 1,009 tests, three JavaScript checks and the 80-file source preflight passed.
+
 ### Inspecting attachments during generation — 19 December 2026
 
 - Automatic updates previously closed the attachment a reader was inspecting every 1.2 seconds. The workspace now keeps expanded cards open for the same mission and attachment. Switching missions creates a separate preview.

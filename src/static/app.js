@@ -310,9 +310,27 @@ function standardOfficeDownloadAllowed(mission) {
   return mission.status === 'completed' && !mission.sections?.length && !mission.review_criteria?.length
     && !(mission.template_id && ['edit', 'reuse_design', 'placeholders'].includes(mission.attachment_mode));
 }
+function captureOutputSelection(target, missionId) {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || target.dataset.missionId !== missionId) return;
+  const {anchorNode, focusNode, anchorOffset, focusOffset} = selection;
+  if (!anchorNode || anchorNode !== focusNode || anchorNode.nodeType !== Node.TEXT_NODE) return;
+  const index = Array.from(target.querySelectorAll('.step-output')).indexOf(anchorNode.parentElement);
+  if (index < 0) return;
+  // Streaming may extend the draft. Never select replacement text at stale offsets.
+  const prefix = anchorNode.data.slice(0, Math.max(anchorOffset, focusOffset));
+  return () => {
+    const text = target.querySelectorAll('.step-output')[index]?.firstChild;
+    if (text?.data?.startsWith(prefix)) {
+      selection.setBaseAndExtent(text, anchorOffset, text, focusOffset);
+    }
+  };
+}
 function renderDetail() {
   const target = $('#mission-detail');
   const mission = state.missions.find(m => m.id === selectedMission);
+  const restoreSelection = captureOutputSelection(target, selectedMission);
+  target.dataset.missionId = selectedMission || '';
   // Polling updates the step output while the reader may be inspecting a source.
   const expanded = new Map(Array.from(target.querySelectorAll('details.attachment-card[open]'),
     card => [card.id, card]));
@@ -538,6 +556,7 @@ function renderDetail() {
     panel.append(block);
   }
   target.append(panel);
+  restoreSelection?.();
 }
 function openMemory(memory = null) {
   $('#memory-form').reset(); $('#memory-form .form-error').textContent = '';

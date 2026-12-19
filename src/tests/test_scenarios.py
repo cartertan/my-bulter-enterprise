@@ -871,3 +871,36 @@ setImmediate(() => {
 });
 """
     subprocess.run(['node', '-e', script], check=True, timeout=10)
+
+
+def test_streaming_selection_stays_with_original_output() -> None:
+    """Keep backwards selections through appends without transferring to unrelated text."""
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('function captureOutputSelection('):source.index('function renderDetail(')]
+    script = function + """
+const assert = require('node:assert/strict');
+const Node = {TEXT_NODE:1};
+const outputs = [{}, {}];
+const target = {dataset:{missionId:'one'},querySelectorAll:()=>outputs};
+const original = {nodeType:1,parentElement:outputs[1],data:'Draft text'};
+const calls = [];
+const selection = {anchorNode:original,focusNode:original,anchorOffset:10,focusOffset:6,
+  setBaseAndExtent(...args){calls.push(args)}};
+const window = {getSelection:()=>selection};
+assert.equal(captureOutputSelection(target,'two'),undefined);
+const restore = captureOutputSelection(target,'one');
+const appended = {data:'Draft text continues'};
+outputs[1] = {firstChild:appended};
+restore();
+assert.deepEqual(calls,[[appended,10,appended,6]]);
+outputs[1] = {firstChild:{data:'Other text'}};
+restore();
+outputs.pop();
+restore();
+assert.equal(calls.length,1);
+selection.focusNode = {};
+assert.equal(captureOutputSelection(target,'one'),undefined);
+"""
+    subprocess.run(['node', '-e', script], check=True, timeout=10)
