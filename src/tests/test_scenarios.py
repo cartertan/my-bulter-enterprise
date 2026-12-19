@@ -1005,17 +1005,21 @@ def test_lost_submission_response_matches_only_exact_id() -> None:
     import subprocess
 
     source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
-    script = source[source.index('async function submitMission('):source.index('async function init()')] + """
+    script = source[source.index('let submissionPending ='):source.index('async function init()')] + """
 const assert = require('node:assert/strict');
 const brief = {prompt:'Same task'};
-let requests = [], id, includeMatch = true;
+let requests = [], id, includeMatch = true, delayed = false;
+const delays = [];
+function setTimeout(callback, ms) { delays.push(ms); callback(); }
 async function api(path, method='GET', body) {
   requests.push(method);
   if (method === 'POST') {
     id = body.submission_id;
     throw new TypeError('Interrupted response');
   }
+  if (delayed && requests.length === 2) throw new TypeError('Read interrupted');
   const missions = [{...brief,id:'older'}];
+  if (delayed && requests.length === 3) return {missions};
   if (includeMatch) missions.push({...brief,id});
   return {missions};
 }
@@ -1025,9 +1029,18 @@ async function api(path, method='GET', body) {
   assert.equal(saved.id,id);
   assert.deepEqual(requests,['POST','GET']);
   requests = [];
+  delayed = true;
+  const pending = submitMission(brief, 'missions/parent/resume');
+  await assert.rejects(submitMission(brief, 'missions/parent/resume'),/Wait for the current/);
+  const recovered = await pending;
+  assert.equal(recovered.id,id);
+  assert.deepEqual(requests,['POST','GET','GET','GET']);
+  assert.deepEqual(delays,[400,1200]);
+  requests = [];
+  delayed = false;
   includeMatch = false;
   await assert.rejects(submitMission(brief),/Check mission history/);
-  assert.deepEqual(requests,['POST','GET']);
+  assert.deepEqual(requests,['POST','GET','GET','GET']);
 })().catch(error => {console.error(error);process.exitCode=1});
 """
     subprocess.run(['node', '-e', script], check=True, timeout=10)

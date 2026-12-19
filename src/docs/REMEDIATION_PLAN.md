@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Interrupted history lookup — 19 December 2026
+
+- After a lost response, the workspace now checks history up to three times for the submission ID. A second click on the same page cannot submit more work while confirmation is pending.
+- In isolated Chrome, the Resume response was dropped, the first history read failed and the second returned stale data. A second Resume click was blocked. The third read recovered the simulated review with one submission and one new generation call.
+- All 1,013 tests, three JavaScript checks and the 80-file source preflight passed. If all three reads miss the attempt, check history before retrying. The click guard is local to one page.
+
 ### Lost responses during recovery and review — 19 December 2026
 
 - Resume, revision, section review and section revision now check history by submission ID if their response is lost. The app never repeats a provider request automatically. If the single lookup cannot confirm the attempt, check history before retrying.

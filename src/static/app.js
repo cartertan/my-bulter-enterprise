@@ -747,18 +747,26 @@ $('#mission-form').addEventListener('submit', async (event) => {
     } else renderTeam();
   }
 });
+let submissionPending = false;
 async function submitMission(body, path = 'missions') {
+  if (submissionPending) throw new Error('Wait for the current mission submission to be confirmed.');
   // A prompt can be repeated intentionally. Match only this submission, never its text.
   const id = crypto.randomUUID();
+  submissionPending = true;
   try {
     return await api(path, 'POST', {...body, submission_id: id});
   } catch (error) {
     if (error.status && error.status < 500) throw error;
-    // The server may have started work before the response was lost. Only read back.
-    const snapshot = await api('state').catch(() => null);
-    const saved = snapshot?.missions?.find(mission => mission.id === id);
-    if (saved) return saved;
+    // A read can race preflight or share the brief outage. Never repeat the POST.
+    for (const delay of [0, 400, 1200]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      const snapshot = await api('state').catch(() => null);
+      const saved = snapshot?.missions?.find(mission => mission.id === id);
+      if (saved) return saved;
+    }
     throw new Error('Could not confirm submission. Check mission history before retrying to avoid duplicate work.');
+  } finally {
+    submissionPending = false;
   }
 }
 async function init() {
