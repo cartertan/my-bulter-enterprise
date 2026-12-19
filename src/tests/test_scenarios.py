@@ -904,3 +904,37 @@ selection.focusNode = {};
 assert.equal(captureOutputSelection(target,'one'),undefined);
 """
     subprocess.run(['node', '-e', script], check=True, timeout=10)
+
+
+def test_started_mission_survives_failed_first_refresh() -> None:
+    """Keep a submitted attempt visible and eligible for polling after a read failure."""
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    function = source[source.index('async function trackStartedMission('):source.index('async function refresh()')]
+    poll = source[source.index('setInterval(async () => {'):source.index('\ninit();')]
+    script = function + """
+const assert = require('node:assert/strict');
+let selectedMission, tick, notice, polling = false, reads = 0;
+const state = {missions:[{id:'parent',status:'failed'}]};
+function setInterval(fn) { tick = fn; }
+function notify(message) { notice = message; }
+function renderTeam() { assert.equal(state.missions[0].status,'queued'); }
+function renderMissions() { assert.equal(state.missions[0].id,selectedMission); }
+async function refresh() {
+  if (++reads === 1) throw new Error('Interrupted read');
+  state.missions[0].status = 'completed';
+}
+""" + poll + """
+(async () => {
+  await trackStartedMission({id:'child',status:'queued'});
+  assert.match(notice,/Mission started/);
+  assert.equal(selectedMission,'child');
+  assert.deepEqual(state.missions.map(m => m.id),['child','parent']);
+  await tick();
+  assert.equal(state.missions[0].status,'completed');
+  await tick();
+  assert.equal(reads,2);
+})().catch(error => {console.error(error);process.exitCode=1});
+"""
+    subprocess.run(['node', '-e', script], check=True, timeout=10)

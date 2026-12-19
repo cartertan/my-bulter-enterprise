@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Recovering progress after submission — 19 December 2026
+
+- The workspace now tracks a confirmed mission immediately, including recovery, revision and section review attempts. If the first progress request fails, the workspace retries reading progress without submitting the task again.
+- Headless Chrome previously re-enabled Start after an interrupted first refresh. With the fix, Start stayed disabled until completion and the synthetic result appeared automatically. The app received one submission and made one simulated generation call.
+- All 1,010 tests, three JavaScript checks and the 80-file source preflight passed. This covers a lost progress response after confirmed submission. An interrupted submission itself can still have an unknown outcome.
+
 ### Selecting draft text during generation — 19 December 2026
 
 - Progress updates now preserve a text selection within one step while output grows. The selection clears when switching missions or when the text through the selection changes. Selections across steps are outside this fix.

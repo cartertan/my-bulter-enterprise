@@ -300,7 +300,7 @@ function renderSectionRecovery(mission, head) {
     head.append(button('Revise sections from artifact findings', 'secondary', async () => {
       try {
         const revision = await api(`missions/${mission.id}/revise-sections`, 'POST', {});
-        selectedMission = revision.id; await refresh();
+        await trackStartedMission(revision);
       } catch (error) { notify(error.message); }
     }));
   }
@@ -360,8 +360,7 @@ function renderDetail() {
         const child = await api(`missions/${mission.id}/resume`, 'POST', {
           cloud_consent: Boolean(mission.cloud), attachment_cloud_consent: Boolean(mission.cloud)
         });
-        selectedMission = child.id;
-        await refresh();
+        await trackStartedMission(child);
       } catch (error) { notify(error.message); }
     }));
   }
@@ -384,7 +383,7 @@ function renderDetail() {
       if (!window.confirm(explanation + message)) return;
       try {
         const child = await api(`missions/${mission.id}/revise`, 'POST', {cloud_consent: Boolean(mission.cloud), attachment_cloud_consent: Boolean(mission.cloud)});
-        selectedMission = child.id; await refresh();
+        await trackStartedMission(child);
       } catch (error) { notify(error.message); }
     }));
   }
@@ -409,7 +408,7 @@ function renderDetail() {
     } else if (!mission.cloud) head.append(button('Run two local artifact reviews', 'secondary', async () => {
       try {
         const child = await api(`missions/${mission.id}/review-section-artifact`, 'POST', {});
-        selectedMission = child.id; await refresh();
+        await trackStartedMission(child);
       } catch (error) { notify(error.message); }
     }));
     head.append(button('Inspect section PowerPoint (not reviewed)', 'secondary', async () => {
@@ -649,6 +648,15 @@ function renderProviders() {
   }
   $('#provider-grid').append(images);
 }
+async function trackStartedMission(mission) {
+  // The POST already succeeded. Keep polling even if the first state read fails.
+  selectedMission = mission.id;
+  state.missions = [mission, ...state.missions.filter(item => item.id !== mission.id)];
+  renderTeam();
+  renderMissions();
+  try { await refresh(); }
+  catch { notify('Mission started. Retrying the progress update automatically.'); }
+}
 async function refresh() {
   state = await api('state');
   $('#partial-review-row').hidden = !state.capabilities?.partial_output_review;
@@ -714,7 +722,9 @@ $('#mission-form').addEventListener('submit', async (event) => {
     if (!approvalTeam) throw new Error('Wait for the team to load before starting.');
     const mission = await api('missions', 'POST', {...requiredNotes, ...sections, ...reviewCriteria, ...timing, ...exactConstraints, ...sourceCitations, ...composition, ...pictures, prompt: $('#mission-prompt').value, bulter_ids: team, expected_team: JSON.parse(approvalTeam), cloud_consent: $('#cloud-consent').checked, ...partialReview, ...connectorMissionOptions(), ...attachmentMissionOptions()});
     clearConnectorSelection(); clearMissionAttachments(); requiredMemory.clear();
-    selectedMission = mission.id; $('#cloud-consent').checked = false; $('#review-partial-output').checked = false; await refresh(); $('#mission-detail').scrollIntoView({behavior: 'smooth'});
+    $('#cloud-consent').checked = false; $('#review-partial-output').checked = false;
+    await trackStartedMission(mission);
+    $('#mission-detail').scrollIntoView({behavior: 'smooth'});
   } catch (error) {
     notify(error.message);
     if (error.status === 412) {
