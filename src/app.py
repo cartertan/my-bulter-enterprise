@@ -86,11 +86,15 @@ class MemoryInput(StrictInput):
     category: Literal["reference", "preference", "demo"] = "reference"
 
 
-class MissionInput(StrictInput):
+class SubmissionInput(StrictInput):
+    """Optional browser-generated ID for locating an attempt after response loss."""
+    submission_id: UUID4 | None = None
+
+
+class MissionInput(SubmissionInput):
     """A bounded ordered handoff, authorized for one specific prompt."""
     prompt: str = Field(min_length=1, max_length=6000)
     bulter_ids: list[str] = Field(min_length=1, max_length=4)
-    submission_id: UUID4 | None = None
     # The composer supplies the ordered destinations shown when approvals were given.
     expected_team: list[tuple[str, str, str]] | None = Field(default=None, min_length=1, max_length=4)
     cloud_consent: bool = False
@@ -198,7 +202,7 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-class ResumeInput(StrictInput):
+class ResumeInput(SubmissionInput):
     """Fresh consent for explicit provider calls from a retained checkpoint."""
 
     cloud_consent: bool = False
@@ -1637,12 +1641,15 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
     section_draft_lock = asyncio.Lock()
 
     @asynccontextmanager
-    async def mission_admission() -> AsyncIterator[None]:
+    async def mission_admission(data: SubmissionInput) -> AsyncIterator[None]:
         """Reserve the single-worker execution slot across asynchronous preflight."""
         if admission_lock.locked():
             raise HTTPException(409, "A mission is being prepared. Wait for preflight to finish.")
         # Acquisition cannot yield between the check and locking an unlocked asyncio lock.
         async with admission_lock:
+            # Check inside admission so a retry cannot replace an existing attempt.
+            if data.submission_id and store.get("mission", str(data.submission_id)):
+                raise HTTPException(409, "This submission already exists. Check mission history.")
             yield
 
     @asynccontextmanager
@@ -1962,9 +1969,10 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
             tasks.pop(mission["id"], None)
 
     @app.post("/api/missions/{identifier}/review-section-artifact")
-    async def start_section_artifact_review(identifier: str) -> dict:
+    async def start_section_artifact_review(identifier: str, data: SubmissionInput | None = None) -> dict:
         """Explicitly schedule two local reviews; never reuse cloud mission consent."""
-        async with mission_admission():
+        data = data or SubmissionInput()
+        async with mission_admission(data):
             if tasks or credential_lock.locked():
                 raise HTTPException(409, "Wait for the active mission or credential operation.")
             parent = store.get("mission", identifier)
@@ -2024,7 +2032,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     contexts.append((system, messages, notes, selection))
             except ProviderError as exc:
                 raise HTTPException(400, str(exc)) from exc
-            mission = {"id": str(uuid4()), "section_source_mission_id": identifier,
+            mission = {"id": str(data.submission_id or uuid4()), "section_source_mission_id": identifier,
                 "attempt_kind": "section_artifact_review", "prompt": parent["prompt"], "team": bots,
                 "cloud": False, "status": "queued", "steps": [], "created": now(), "error": None,
                 "review_criteria": parent["review_criteria"], "planned_calls": 2, "attachments": [], "sections": [],
@@ -2619,10 +2627,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
     @app.post("/api/missions")
     async def start_mission(data: MissionInput) -> dict:
         """Serialize mission admission, including awaited preflight checks."""
-        async with mission_admission():
-            # Check inside admission so a retry cannot replace an existing attempt.
-            if data.submission_id and store.get("mission", str(data.submission_id)):
-                raise HTTPException(409, "This submission already exists. Check mission history.")
+        async with mission_admission(data):
             return await prepare_mission(data)
 
     async def prepare_mission(data: MissionInput) -> dict:
@@ -2772,8 +2777,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
     async def recover_mission(identifier: str, data: ResumeInput, revise: bool = False, artifact_findings: dict | None = None) -> dict:
         """Create one immutable child attempt; reuse only fully completed steps.
 
-        Assumes a single app worker. No await occurs between duplicate checking
-        and persistence, so two requests cannot schedule the same checkpoint.
+        The single app worker holds the admission lock across preflight and persistence.
         """
         if tasks or credential_lock.locked():
             raise HTTPException(409, "Wait for the active mission or credential operation.")
@@ -2845,7 +2849,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                 if step["status"] != "completed":
                     break
                 retained.append(step)
-        child = {**parent, "id": str(uuid4()), "parent_mission_id": identifier,
+        child = {**parent, "id": str(data.submission_id or uuid4()), "parent_mission_id": identifier,
                  "attempt_kind": "revision" if revise else "recovery",
                  # A restart can rerun a previously completed author when the file was never saved.
                  "reused_step_count": 0 if revise else len(retained),
@@ -2964,7 +2968,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
     @app.post("/api/missions/{identifier}/revise-sections")
     async def revise_sections_from_artifact_review(identifier: str, data: ResumeInput) -> dict:
         """Apply verified artifact findings through the existing bounded revision path."""
-        async with mission_admission():
+        async with mission_admission(data):
             if tasks or credential_lock.locked():
                 raise HTTPException(409, "Wait for the active mission or credential operation.")
             review_mission = store.get("mission", identifier)
@@ -3006,13 +3010,13 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
     @app.post("/api/missions/{identifier}/resume")
     async def resume_mission(identifier: str, data: ResumeInput) -> dict:
         """Explicitly recover unfinished steps with renewed consent."""
-        async with mission_admission():
+        async with mission_admission(data):
             return await recover_mission(identifier, data)
 
     @app.post("/api/missions/{identifier}/revise")
     async def revise_mission(identifier: str, data: ResumeInput) -> dict:
         """Explicitly run a bounded author/reviewer revision without accepting it."""
-        async with mission_admission():
+        async with mission_admission(data):
             return await recover_mission(identifier, data, revise=True)
 
     @app.post("/api/missions/{identifier}/stop")

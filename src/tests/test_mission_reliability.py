@@ -7,6 +7,7 @@ Author: Carter Tan.
 import json
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -361,9 +362,13 @@ def test_resume_after_restart_preserves_history_and_skips_completed(tmp_path: Pa
         if crashed:
             original = fresh.state.store.get("mission", original["id"])
             assert original["status"] == "interrupted"
-        response = client.post(f"/api/missions/{original['id']}/resume", json={})
+        url = f"/api/missions/{original['id']}/resume"
+        assert client.post(url, json={"submission_id": original["id"]}).status_code == 409
+        submission = str(uuid4())
+        response = client.post(url, json={"submission_id": submission})
         assert response.status_code == 200
         child = wait_mission(client)
+        assert child["id"] == submission
         assert child["status"] == "completed"
         assert child["parent_mission_id"] == original["id"]
         assert child["steps"][0] == original["steps"][0]
@@ -1785,8 +1790,12 @@ def test_artifact_findings_drive_fresh_section_revision(tmp_path: Path, tamper: 
             'sections': ['Consent'], 'review_criteria': ['Consent'], 'duration_budget_seconds': 120}).status_code == 200
         parent = wait_mission(client)
         phase['name'] = 'artifact'
-        assert client.post(f"/api/missions/{parent['id']}/review-section-artifact").status_code == 200
+        review_id = str(uuid4())
+        url = f"/api/missions/{parent['id']}/review-section-artifact"
+        assert client.post(url, json={"submission_id": review_id}).status_code == 200
         review = wait_mission(client)
+        assert review["id"] == review_id
+        assert client.post(url, json={"submission_id": review_id}).status_code == 409
         assert review['status'] == 'completed_with_issues'
         if tamper == 'hash':
             review['review_text_sha256'] = '0' * 64
@@ -1806,7 +1815,8 @@ def test_artifact_findings_drive_fresh_section_revision(tmp_path: Path, tamper: 
         app.state.store.put('mission', review)
         previous_calls = phase['calls']
         phase['name'] = 'revision'
-        response = client.post(f"/api/missions/{review['id']}/revise-sections", json={})
+        revision_id = str(uuid4())
+        response = client.post(f"/api/missions/{review['id']}/revise-sections", json={"submission_id": revision_id})
         if tamper != 'none':
             assert response.status_code == 409 and phase['calls'] == previous_calls
             assert len(app.state.store.all('mission')) == 2
@@ -1815,6 +1825,7 @@ def test_artifact_findings_drive_fresh_section_revision(tmp_path: Path, tamper: 
         child = wait_mission(client)
         assert child['status'] == 'completed' and child['parent_mission_id'] == parent['id']
         assert child['revision_round'] == 1 and child['acceptance_status'] == 'not_assessed'
+        assert child['id'] == revision_id
         assert child['section_revision_feedback'][0]['assembled_artifact_findings']['review_mission_id'] == review['id']
         assert app.state.store.get('mission', parent['id']) == parent
         assert app.state.store.get('mission', review['id']) == review

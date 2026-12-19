@@ -1,5 +1,10 @@
 ## Mission reliability and artifact delivery remediation
 
+### Lost responses during recovery and review — 19 December 2026
+
+- Resume, revision, section review and section revision now check history by submission ID if their response is lost. The app never repeats a provider request automatically. If the single lookup cannot confirm the attempt, check history before retrying.
+- In isolated Chrome, dropping a successful Resume response still displayed the simulated reviewer result with one submission, one reused author step and one new reviewer call. Nine extended cases failed before the fix. All 1,013 tests, three JavaScript checks and the 80-file preflight passed afterward. Model quality and acceptance remain separate.
+
 ### Lost submission responses — 19 December 2026
 
 - The composer gives each new mission a unique ID. If the submission response is lost, it checks history once for that exact ID without repeating the request. Reusing an existing ID is rejected even after restart.

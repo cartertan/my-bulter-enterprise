@@ -299,7 +299,7 @@ function renderSectionRecovery(mission, head) {
   } else {
     head.append(button('Revise sections from artifact findings', 'secondary', async () => {
       try {
-        const revision = await api(`missions/${mission.id}/revise-sections`, 'POST', {});
+        const revision = await submitMission({}, `missions/${mission.id}/revise-sections`);
         await trackStartedMission(revision);
       } catch (error) { notify(error.message); }
     }));
@@ -357,9 +357,9 @@ function renderDetail() {
         : 'Resume with the selected local models? If a required file was never saved, the author will run again. The original attempt is preserved.';
       if (!window.confirm(disclosure)) return;
       try {
-        const child = await api(`missions/${mission.id}/resume`, 'POST', {
+        const child = await submitMission({
           cloud_consent: Boolean(mission.cloud), attachment_cloud_consent: Boolean(mission.cloud)
-        });
+        }, `missions/${mission.id}/resume`);
         await trackStartedMission(child);
       } catch (error) { notify(error.message); }
     }));
@@ -382,7 +382,7 @@ function renderDetail() {
         ? 'First recheck the retained sections. A new revision runs only if current checks find a contradiction. ' : '';
       if (!window.confirm(explanation + message)) return;
       try {
-        const child = await api(`missions/${mission.id}/revise`, 'POST', {cloud_consent: Boolean(mission.cloud), attachment_cloud_consent: Boolean(mission.cloud)});
+        const child = await submitMission({cloud_consent: Boolean(mission.cloud), attachment_cloud_consent: Boolean(mission.cloud)}, `missions/${mission.id}/revise`);
         await trackStartedMission(child);
       } catch (error) { notify(error.message); }
     }));
@@ -407,7 +407,7 @@ function renderDetail() {
       head.append(el('p', 'help', 'All three artifact review attempts have been used. Start a new section mission for another review.'));
     } else if (!mission.cloud) head.append(button('Run two local artifact reviews', 'secondary', async () => {
       try {
-        const child = await api(`missions/${mission.id}/review-section-artifact`, 'POST', {});
+        const child = await submitMission({}, `missions/${mission.id}/review-section-artifact`);
         await trackStartedMission(child);
       } catch (error) { notify(error.message); }
     }));
@@ -747,11 +747,11 @@ $('#mission-form').addEventListener('submit', async (event) => {
     } else renderTeam();
   }
 });
-async function submitMission(body) {
+async function submitMission(body, path = 'missions') {
   // A prompt can be repeated intentionally. Match only this submission, never its text.
   const id = crypto.randomUUID();
   try {
-    return await api('missions', 'POST', {...body, submission_id: id});
+    return await api(path, 'POST', {...body, submission_id: id});
   } catch (error) {
     if (error.status && error.status < 500) throw error;
     // The server may have started work before the response was lost. Only read back.
