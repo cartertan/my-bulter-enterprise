@@ -54,6 +54,25 @@ def boxed_template(outer: str, inner: str) -> bytes:
     return output.getvalue()
 
 
+def test_word_template_keeps_native_line_breaks_and_tabs() -> None:
+    """Split markers and adjacent replacements retain spacing in the same styled run."""
+    doc = Document()
+    paragraph = doc.add_paragraph()
+    paragraph.add_run("Before {{REQUEST}} / {{RES").bold = True
+    paragraph.add_run("PONSE}} after").italic = True
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    mission = completed("Alpha\r\nBeta\n\nGamma\tDelta")
+    mission["prompt"] = "One\rTwo"
+    result = template_output(buffer.getvalue(), "report.docx", mission)
+    exported = Document(io.BytesIO(result)).paragraphs[0]
+    assert exported.text == "Before One\nTwo / Alpha\nBeta\n\nGamma\tDelta after"
+    assert len(exported._p.xpath(".//w:br")) == 4
+    assert len(exported._p.xpath(".//w:tab")) == 1
+    assert exported.runs[0].bold and exported.runs[-1].italic
+    assert exported.runs[-1].text == " after"
+
+
 def test_boxed_response_is_inserted_once() -> None:
     """Literal markers in generated text must never expand into the original prompt."""
     source = boxed_template("Cover", "{{RESPONSE}}")

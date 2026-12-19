@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Word template line breaks and tabs — 20 December 2026
+
+- Word placeholder exports now use native line breaks and tabs for inserted requests and responses. The regression covers mixed newline conventions, blank lines, split placeholders and adjacent bold and italic text.
+- LibreOffice previously rendered a synthetic multiline response from the app on one line. After the fix, the three text lines appeared at 74, 89 and 118 points, preserving the blank line. A separate tab check placed the next value 36 points from the line start.
+- All 1,024 tests, three JavaScript checks and the 80-file preflight passed. This covers Word placeholder exports. Tab positions depend on the template and native Microsoft Word rendering remains unverified.
+
 ### Code comments in standard Word downloads — 20 December 2026
 
 - The Word exporter previously stripped leading hash marks from comments in fenced code samples. It now preserves those lines and resumes heading formatting after the matching closing fence.

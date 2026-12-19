@@ -133,6 +133,25 @@ def _paragraph_runs(root: ET._Element, ns: str) -> Iterator[list[ET._Element]]:
             nodes.append(node)
 
 
+def _word_spacing(node: ET._Element, ns: str) -> None:
+    """Encode line breaks and tabs as Word run elements without changing run styling."""
+    parts = re.split(r"(\r\n|[\r\n\t])", node.text or "")
+    if len(parts) == 1:
+        return
+    node.text = parts[0]
+    cursor = node
+    for index in range(1, len(parts), 2):
+        kind = "tab" if parts[index] == "\t" else "br"
+        separator = ET.Element(f"{{{ns}}}{kind}")
+        cursor.addnext(separator)
+        cursor = separator
+        if parts[index + 1]:
+            segment = ET.Element(node.tag, attrib=dict(node.attrib))
+            segment.text = parts[index + 1]
+            cursor.addnext(segment)
+            cursor = segment
+
+
 def template_output(data: bytes, filename: str, mission: dict) -> bytes:
     """Replace explicit markers, including split runs, while retaining Office parts."""
     if mission.get("status") != "completed":
@@ -173,6 +192,11 @@ def template_output(data: bytes, filename: str, mission: dict) -> bytes:
                             suffix_text = value[match.end() - offsets[index]:] if index == last else ""
                             node.text = prefix + (replacements[key] if index == first else "") + suffix_text
                             node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                    # Split only after all replacements so original offsets remain valid.
+                    if suffix == ".docx":
+                        for node, original in zip(nodes, runs):
+                            if node.text != original:
+                                _word_spacing(node, ns)
                 if changed:
                     content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             destination.writestr(item, content)
