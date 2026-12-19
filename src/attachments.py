@@ -1,0 +1,409 @@
+"""Mission attachment parsing and source-preserving Office template output.
+
+Inputs: Bounded uploaded bytes and completed mission output. Outputs: safe previews
+and editable Office bytes. Assumptions: Files are untrusted, never executable;
+Office templates use explicit {{RESPONSE}} placeholders. Author: Carter Tan.
+"""
+import base64
+import io
+import json
+import ipaddress
+import re
+import sys
+import warnings
+import zipfile
+from bisect import bisect_right
+from collections.abc import Iterator
+from itertools import accumulate, groupby
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+from lxml import etree as ET
+
+from PIL import Image, ImageOps
+from src.documents import MAX_UPLOAD, extract_text
+
+IMAGE_TYPES = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
+MAX_REFERENCE = 12000
+
+
+def citation_target_allowed(target: str) -> bool:
+    """Accept bounded HTTPS citation syntax without resolving or fetching URLs.
+
+    Only DNS names and default HTTPS ports are allowed. This validates syntax,
+    not the publisher's trustworthiness, DNS resolution or citation accuracy.
+    """
+    if (not target or len(target) > 2048 or "\\" in target
+            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in target)
+            or re.search(r"%(?![0-9a-fA-F]{2})", target)
+            or any(ord(char) < 32 or ord(char) == 127 for char in unquote(target))):
+        return False
+    try:
+        url = urlsplit(target)
+        host = url.hostname or ""
+        if (url.scheme != "https" or url.username is not None or url.password is not None
+                or url.port not in (None, 443) or not host or host.endswith(".")):
+            return False
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            return False
+        # Reject intranet names and malformed authorities; no DNS lookup occurs.
+        labels = host.split(".")
+        return (len(host) <= 253 and len(labels) >= 2
+                and labels[-1] not in {"localhost", "local", "internal", "invalid", "test"}
+                and not labels[-1].isdigit()
+                and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                        for label in labels))
+    except ValueError:
+        return False
+
+
+def validate_office_part(name: str, content: bytes) -> None:
+    """Reject active package parts and allow only validated external hyperlinks."""
+    lowered = name.lower()
+    if "/embeddings/" in lowered or "/activex/" in lowered:
+        raise ValueError("Remove embedded objects or active content from this Office file.")
+    if not lowered.endswith(".rels"):
+        return
+    namespace = "http://schemas.openxmlformats.org/package/2006/relationships"
+    hyperlink_types = {"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+                       "http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink"}
+    try:
+        root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
+        if root.tag != f"{{{namespace}}}Relationships" or root.getroottree().docinfo.doctype:
+            raise ValueError("Invalid Office relationships.")
+        identifiers = set()
+        for node in root:
+            identifier, target = node.get("Id"), node.get("Target", "")
+            if (node.tag != f"{{{namespace}}}Relationship" or not identifier or identifier in identifiers
+                    or not target or not node.get("Type")):
+                raise ValueError("Invalid Office relationships.")
+            identifiers.add(identifier)
+            mode = node.get("TargetMode", "Internal")
+            if mode == "External":
+                if node.get("Type") not in hyperlink_types or not citation_target_allowed(target):
+                    raise ValueError("Only validated HTTPS citation hyperlinks may be external Office relationships.")
+            elif mode != "Internal" or "\\" in target or urlsplit(target).scheme or target.startswith("//"):
+                raise ValueError("Invalid internal Office relationship target or mode.")
+    except ET.XMLSyntaxError as exc:
+        raise ValueError("Invalid Office relationships XML.") from exc
+
+
+def parse(data: bytes, filename: str) -> dict:
+    """Decode actual content; strip image metadata and bound decoded dimensions."""
+    if not data or len(data) > MAX_UPLOAD:
+        raise ValueError("Choose a nonempty file up to 10 MB.")
+    suffix = Path(filename).suffix.lower()
+    if suffix in IMAGE_TYPES:
+        Image.MAX_IMAGE_PIXELS = 20_000_000
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data)) as source:
+                if source.format != IMAGE_TYPES[suffix] or source.width * source.height > 20_000_000:
+                    raise ValueError("Image format mismatch or image exceeds 20 megapixels.")
+                if getattr(source, "n_frames", 1) != 1:
+                    raise ValueError("Upload a single still image.")
+                image = ImageOps.exif_transpose(source).convert("RGB")
+                image.thumbnail((1600, 1600))
+                output = io.BytesIO()
+                image.save(output, format="JPEG", quality=90)
+                return {"kind": "image", "text": "", "image": base64.b64encode(output.getvalue()).decode(),
+                        "width": image.width, "height": image.height}
+    text = extract_text(data, filename)
+    if len(text) > MAX_REFERENCE:
+        raise ValueError("Extracted text exceeds 12,000 characters. Split the document into smaller files; nothing was truncated.")
+    return {"kind": "document", "text": text}
+
+
+def _paragraph_runs(root: ET._Element, ns: str) -> Iterator[list[ET._Element]]:
+    """Visit each text node once, splitting at nested text box paragraphs."""
+    paragraph, text = f"{{{ns}}}p", f"{{{ns}}}t"
+    depth = 0
+    nodes = []
+    for event, node in ET.iterwalk(root, events=("start", "end"), tag=(paragraph, text)):
+        if node.tag == paragraph:
+            # Neither side of a nested paragraph can share a marker with its content.
+            if nodes:
+                yield nodes
+                nodes = []
+            depth += 1 if event == "start" else -1
+        elif depth and event == "start":
+            nodes.append(node)
+
+
+def template_output(data: bytes, filename: str, mission: dict) -> bytes:
+    """Replace explicit markers, including split runs, while retaining Office parts."""
+    if mission.get("status") != "completed":
+        raise ValueError("Complete the mission before exporting a template.")
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".docx", ".pptx"}:
+        raise ValueError("Templates must be DOCX or PPTX files.")
+    extract_text(data, filename)  # Repeat ZIP and macro limits before opening the package.
+    replacements = {"{{RESPONSE}}": mission["steps"][-1]["output"], "{{REQUEST}}": mission["prompt"]}
+    output = io.BytesIO()
+    count = 0
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as destination:
+        for item in source.infolist():
+            content = source.read(item.filename)
+            validate_office_part(item.filename, content)
+            eligible = item.filename == "word/document.xml" or (item.filename.startswith("ppt/slides/slide") and item.filename.endswith(".xml"))
+            if eligible:
+                root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
+                ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if suffix == ".docx" else "http://schemas.openxmlformats.org/drawingml/2006/main"
+                changed = False
+                for nodes in _paragraph_runs(root, ns):
+                    runs = [node.text or "" for node in nodes]
+                    matches = list(re.finditer(r"\{\{(?:RESPONSE|REQUEST)\}\}", "".join(runs)))
+                    if not matches:
+                        continue
+                    changed = True
+                    offsets = list(accumulate(map(len, runs), initial=0))
+                    # Work backwards so offsets stay valid and inserted text is never reinterpreted.
+                    for match in reversed(matches):
+                        key = match.group()
+                        count += int(key == "{{RESPONSE}}")
+                        first = bisect_right(offsets, match.start()) - 1
+                        last = bisect_right(offsets, match.end() - 1) - 1
+                        for index in range(first, last + 1):
+                            node = nodes[index]
+                            value = node.text or ""
+                            prefix = value[:match.start() - offsets[index]] if index == first else ""
+                            suffix_text = value[match.end() - offsets[index]:] if index == last else ""
+                            node.text = prefix + (replacements[key] if index == first else "") + suffix_text
+                            node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                if changed:
+                    content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            destination.writestr(item, content)
+    if not count:
+        raise ValueError("Add {{RESPONSE}} to a paragraph or slide text box in the template first.")
+    return output.getvalue()
+
+
+def main() -> None:
+    """Run parsing in a time-limited worker; never return parser exception details."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_CPU, (20, 20))
+    try:
+        result = parse(sys.stdin.buffer.read(MAX_UPLOAD + 1), sys.argv[1])
+    except ValueError as exc:
+        result = {"error": str(exc)}
+    except Exception:
+        result = {"error": "Cannot decode this file. Upload a valid supported document or still photo."}
+    sys.stdout.write(json.dumps(result))
+
+
+def _ordered_slide_parts(data: bytes, include_notes: bool) -> list[str]:
+    """Read original part names before python-pptx renumbers slides on collection access."""
+    from pptx import Presentation
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    deck = Presentation(io.BytesIO(data))
+    names = []
+    try:
+        for entry in deck._element.sldIdLst:
+            slide = deck.part.related_part(entry.rId)
+            names.append(str(slide.partname).lstrip("/"))
+            if include_notes:
+                for rel in slide.rels.values():
+                    if rel.reltype == RT.NOTES_SLIDE:
+                        names.append(str(rel.target_part.partname).lstrip("/"))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Cannot establish PowerPoint slide and speaker note order.") from exc
+    return names
+
+
+def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False,
+                      presentation_order: bool = False, legacy_word: bool = False) -> list[str]:
+    """Extract editable text, optionally including speaker bodies for artifact review."""
+    extract_text(data, filename)
+    paragraphs = []
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        names = source.namelist()
+        for name in names:
+            validate_office_part(name, source.read(name))
+        if presentation_order and Path(filename).suffix.lower() == ".pptx":
+            ordered = _ordered_slide_parts(data, include_notes)
+            # Never silently drop unreferenced material from an edit or its review.
+            expected = {name for name in names if name.endswith(".xml") and (
+                name.startswith("ppt/slides/slide") or (include_notes and name.startswith("ppt/notesSlides/notesSlide")))}
+            if set(ordered) != expected or len(ordered) != len(expected):
+                raise ValueError("PowerPoint slide or speaker note relationships are incomplete or ambiguous.")
+            names = ordered
+        for name in names:
+            if name == "word/document.xml" or (name.startswith("ppt/slides/slide") and name.endswith(".xml")):
+                root = ET.fromstring(source.read(name), parser=ET.XMLParser(resolve_entities=False, no_network=True))
+                ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if name.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"
+                groups = _paragraph_runs(root, ns)
+                if legacy_word and name == "word/document.xml":
+                    # Older reviews counted text box content in the anchor as well.
+                    groups = (list(p.iter(f"{{{ns}}}t")) for p in root.iter(f"{{{ns}}}p"))
+                for nodes in groups:
+                    text = "".join(node.text or "" for node in nodes)
+                    if text.strip():
+                        paragraphs.append(text)
+            elif include_notes and name.startswith("ppt/notesSlides/notesSlide") and name.endswith(".xml"):
+                root = ET.fromstring(source.read(name), parser=ET.XMLParser(resolve_entities=False, no_network=True))
+                namespaces = {"p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+                              "a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+                for shape in root.findall(".//p:sp", namespaces):
+                    # Only speaker bodies are substantive; skip slide numbers and master furniture.
+                    if shape.find("p:nvSpPr/p:nvPr/p:ph[@type='body']", namespaces) is None:
+                        continue
+                    for paragraph in shape.findall(".//a:p", namespaces):
+                        text = "".join(node.text or "" for node in paragraph.findall(".//a:t", namespaces))
+                        if text.strip():
+                            paragraphs.append("Speaker notes: " + text)
+    return paragraphs
+
+
+def _linked_text(node: ET._Element) -> bool:
+    """Recognize Word hyperlink wrappers and PowerPoint run links."""
+    return (any(ET.QName(parent).localname == "hyperlink" for parent in node.iterancestors())
+            or node.getparent().find(".//{*}hlinkClick") is not None)
+
+
+def _citation_positions(text: str, labels: list[str]) -> list[int] | None:
+    """Return positions only when the ordered labels have one non-overlapping match."""
+    positions = []
+    cursor = 0
+    for label in labels:
+        position = text.find(label, cursor)
+        if position < 0:
+            return None
+        positions.append(position)
+        cursor = position + len(label)
+    # Earliest and latest placements must agree, including for repeated link text.
+    end = len(text)
+    for label, position in zip(reversed(labels), reversed(positions)):
+        if text.rfind(label, 0, end) != position:
+            return None
+        end = position
+    return positions
+
+
+def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
+    """Keep unchanged citation labels in order when surrounding prose changes."""
+    groups = [(linked, list(group)) for linked, group in groupby(
+        (node for node in nodes if node.text), key=_linked_text)]
+    if len(groups) < 3:
+        _edit_run_span(nodes, old, new)
+        return
+
+    # Plan all spans before mutating XML. Leave each destination on its original run.
+    labels = ["".join(node.text for node in runs) for linked, runs in groups if linked]
+    positions = _citation_positions(new, labels)
+    if positions is None or _citation_positions(old, labels) is None:
+        _edit_run_span(nodes, old, new)
+        return
+    anchors = iter(zip(labels, positions))
+    edits = []
+    cursor = 0
+    plain = []
+    for linked, runs in groups:
+        if not linked:
+            plain = runs
+            continue
+        label, position = next(anchors)
+        if not plain and position != cursor:
+            _edit_run_span(nodes, old, new)
+            return
+        if plain:
+            edits.append((plain, new[cursor:position]))
+        cursor = position + len(label)
+        plain = []
+    if plain:
+        edits.append((plain, new[cursor:]))
+    elif cursor != len(new):
+        _edit_run_span(nodes, old, new)
+        return
+    for runs, replacement in edits:
+        original = "".join(node.text for node in runs)
+        if original != replacement:
+            _edit_run_span(runs, original, replacement)
+
+
+def _edit_run_span(nodes: list[ET._Element], old: str, new: str) -> None:
+    """Keep unchanged prefix and suffix text in their original Office runs."""
+    start = 0
+    while start < min(len(old), len(new)) and old[start] == new[start]:
+        start += 1
+    end, new_end = len(old), len(new)
+    while end > start and new_end > start and old[end - 1] == new[new_end - 1]:
+        end -= 1
+        new_end -= 1
+    offsets = list(accumulate((len(node.text or "") for node in nodes), initial=0))
+    first = bisect_right(offsets, min(start, len(old) - 1)) - 1
+    last = bisect_right(offsets, end - 1) - 1 if end > start else first
+    # At a plain-text/citation boundary, insert into the plain run if possible.
+    if start == end and start == offsets[first] and start:
+        left = bisect_right(offsets, start - 1) - 1
+        if _linked_text(nodes[first]) and not _linked_text(nodes[left]):
+            first = last = left
+    for index in range(first, last + 1):
+        prefix = old[offsets[index]:start] if index == first else ""
+        suffix = old[end:offsets[index + 1]] if index == last else ""
+        nodes[index].text = prefix + (new[start:new_end] if index == first else "") + suffix
+        nodes[index].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+
+
+def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
+    """Apply validated exact-text edits to a new package; never invent edit targets."""
+    if mission.get("status") != "completed":
+        raise ValueError("Complete the mission before exporting edits.")
+    raw = mission["steps"][-1]["output"].strip()
+    if raw.startswith("```json") and raw.endswith("```"):
+        raw = raw[7:-3].strip()
+    def unique_fields(pairs: list[tuple[str, object]]) -> dict:
+        """Reject duplicate edit fields rather than allowing last-value-wins parsing."""
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate edit field")
+            result[key] = value
+        return result
+
+    try:
+        payload = json.loads(raw, object_pairs_hook=unique_fields)
+        if not isinstance(payload, dict) or set(payload) != {"replacements"}:
+            raise ValueError("Unexpected edit fields")
+        edits = payload["replacements"]
+        if not isinstance(edits, list) or not 1 <= len(edits) <= 100:
+            raise ValueError
+        paragraphs = office_paragraphs(data, filename)
+        replacements = {}
+        for edit in edits:
+            if not isinstance(edit, dict) or set(edit) != {"old", "new"}:
+                raise ValueError("Unexpected replacement fields")
+            old, new = edit["old"], edit["new"]
+            if not isinstance(old, str) or not isinstance(new, str) or not old or len(new) > 12000 or old in replacements or paragraphs.count(old) != 1:
+                raise ValueError
+            replacements[old] = new
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ValueError("The proposed edits are invalid or ambiguous. Ask for JSON replacements targeting unique, exact source paragraphs.") from exc
+    if all(old == new for old, new in replacements.items()):
+        raise ValueError("The proposed edits leave all source text unchanged. Request at least one changed paragraph.")
+    # Reuse the package security checks before constructing the replacement copy.
+    output = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as destination:
+        for item in source.infolist():
+            content = source.read(item.filename)
+            validate_office_part(item.filename, content)
+            if item.filename == "word/document.xml" or (item.filename.startswith("ppt/slides/slide") and item.filename.endswith(".xml")):
+                root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
+                ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if item.filename.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"
+                changed = False
+                for nodes in _paragraph_runs(root, ns):
+                    old = "".join(node.text or "" for node in nodes)
+                    if old in replacements and old != replacements[old]:
+                        _edit_paragraph_runs(nodes, old, replacements[old])
+                        changed = True
+                if changed:
+                    content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            destination.writestr(item, content)
+    return output.getvalue()
+
+
+if __name__ == "__main__":
+    main()
