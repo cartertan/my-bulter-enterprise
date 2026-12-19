@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Delayed progress responses — 19 December 2026
+
+- Older state responses can no longer overwrite a confirmed mission or a newer progress update in the same browser page.
+- In headless Chrome, delaying an empty history response until after submission previously hid the new mission. The same test now kept the mission visible, disabled Start while it ran and displayed the result automatically with one submission and one simulated generation call.
+- All 1,011 tests, three JavaScript checks and the 80-file source preflight passed. This fix does not resolve uncertainty when the submission acknowledgement itself is lost.
+
 ### Recovering progress after submission — 19 December 2026
 
 - The workspace now tracks a confirmed mission immediately, including recovery, revision and section review attempts. If the first progress request fails, the workspace retries reading progress without submitting the task again.

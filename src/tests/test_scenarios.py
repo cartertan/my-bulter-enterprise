@@ -911,7 +911,7 @@ def test_started_mission_survives_failed_first_refresh() -> None:
     import subprocess
 
     source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
-    function = source[source.index('async function trackStartedMission('):source.index('async function refresh()')]
+    function = source[source.index('let refreshSequence ='):source.index('async function refresh()')]
     poll = source[source.index('setInterval(async () => {'):source.index('\ninit();')]
     script = function + """
 const assert = require('node:assert/strict');
@@ -935,6 +935,38 @@ async function refresh() {
   assert.equal(state.missions[0].status,'completed');
   await tick();
   assert.equal(reads,2);
+})().catch(error => {console.error(error);process.exitCode=1});
+"""
+    subprocess.run(['node', '-e', script], check=True, timeout=10)
+
+
+def test_slow_refresh_cannot_erase_a_mission_or_reopen_completed_work() -> None:
+    """Deliver snapshots in reverse order around a submission and a completion."""
+    import subprocess
+
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text()
+    script = source[source.index('let refreshSequence ='):source.index('async function connections()')] + """
+const assert = require('node:assert/strict');
+const requests = [];
+const api = () => new Promise((resolve,reject) => requests.push({resolve,reject}));
+const $ = () => ({});
+const notify = () => {};
+const renderTeam = notify, renderMissions = notify, renderMemory = notify, renderBulters = notify;
+let selectedMission, state = {missions:[]};
+(async () => {
+  const before = refresh();
+  const accepted = trackStartedMission({id:'mission',status:'queued'});
+  requests[1].reject(new Error('Temporary interruption'));
+  await accepted;
+  requests[0].resolve({missions:[]});
+  await before;
+  assert.equal(state.missions[0].status,'queued');
+  const slow = refresh(), fast = refresh();
+  requests[3].resolve({missions:[{id:'mission',status:'completed'}]});
+  await fast;
+  requests[2].resolve({missions:[{id:'mission',status:'running'}]});
+  await slow;
+  assert.equal(state.missions[0].status,'completed');
 })().catch(error => {console.error(error);process.exitCode=1});
 """
     subprocess.run(['node', '-e', script], check=True, timeout=10)

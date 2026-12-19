@@ -648,8 +648,11 @@ function renderProviders() {
   }
   $('#provider-grid').append(images);
 }
+let refreshSequence = 0;
+let appliedSequence = 0;
 async function trackStartedMission(mission) {
   // The POST already succeeded. Keep polling even if the first state read fails.
+  appliedSequence = ++refreshSequence;
   selectedMission = mission.id;
   state.missions = [mission, ...state.missions.filter(item => item.id !== mission.id)];
   renderTeam();
@@ -658,7 +661,12 @@ async function trackStartedMission(mission) {
   catch { notify('Mission started. Retrying the progress update automatically.'); }
 }
 async function refresh() {
-  state = await api('state');
+  // A slow read must not erase a confirmed submission or newer progress.
+  const sequence = ++refreshSequence;
+  const snapshot = await api('state');
+  if (sequence < appliedSequence) return;
+  appliedSequence = sequence;
+  state = snapshot;
   $('#partial-review-row').hidden = !state.capabilities?.partial_output_review;
   renderBulters(); renderMemory(); renderMissions(); renderTeam();
 }
