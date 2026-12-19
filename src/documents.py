@@ -175,6 +175,12 @@ def export_mission(mission: dict, format_name: str) -> bytes:
         from pptx.dml.color import RGBColor
         deck = Presentation()
         deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
+        footer = provenance
+        notes = "Original request: " + mission["prompt"]
+        # The 10-point footer has about 84 em. Never cut off an identifier or date.
+        if len(footer) > 80 or len(footer.splitlines()) > 1 or "\t" in footer:
+            footer = f"Bulter and model in speaker notes · {mission['created']}"
+            notes = f"Bulter: {step['name']}\nModel: {step['model']}\n\n{notes}"
         lines = response_slide_lines(text)
         pages = [lines[i:i + 14] for i in range(0, len(lines), 14)]
         for index, page in enumerate(pages):
@@ -184,7 +190,7 @@ def export_mission(mission: dict, format_name: str) -> bytes:
             for x, y, w, h, content, size, color in (
                 (.65, .4, 12, .6, f"Mission response  {index + 1} / {len(pages)}", 28, "D7B780"),
                 (.65, 1.25, 12, 5.5, "\n".join(page), 20, "F1ECE3"),
-                (.65, 7, 12, .3, provenance[:110], 10, "D7B780"),
+                (.65, 7, 12, .3, footer, 10, "D7B780"),
             ):
                 frame = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h)).text_frame
                 frame.word_wrap = True
@@ -192,7 +198,7 @@ def export_mission(mission: dict, format_name: str) -> bytes:
                 for paragraph in frame.paragraphs:
                     paragraph.font.size = Pt(size)
                     paragraph.font.color.rgb = RGBColor.from_string(color)
-            slide.notes_slide.notes_text_frame.text = "Original request: " + mission["prompt"]
+            slide.notes_slide.notes_text_frame.text = notes
         deck.save(output)
     else:
         raise ValueError("Choose docx or pptx.")

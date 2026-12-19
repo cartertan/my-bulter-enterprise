@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### PowerPoint footer attribution — 20 December 2026
+
+- Standard PowerPoint exports keep the timestamp visible on every slide. Long or multiline footers now direct readers to speaker notes for the complete Bulter and model names. Short labels retain their original layout.
+- Before the fix, a synthetic 60-character name and 180-character model ID produced a two-line footer that lost the timestamp and part of the ID. Afterward, LibreOffice rendered all three app export samples on one footer line. Reopening the files confirmed the full model ID and timestamp were retained.
+- All 1,020 tests, three JavaScript checks and the 80-file preflight passed. Native PowerPoint rendering and template-specific layouts remain unverified by this check.
+
 ### Wide text in standard PowerPoint exports — 19 December 2026
 
 - Standard response exports now estimate character widths before counting lines per slide. Previously, fourteen lines of 72 wide Latin letters could wrap past the slide edge.

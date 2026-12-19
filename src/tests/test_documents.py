@@ -89,6 +89,30 @@ def test_exports_roundtrip_and_endpoint(tmp_path: Path) -> None:
         export_mission({**fixture, "status": "failed"}, "docx")
 
 
+@pytest.mark.parametrize("name,model", [
+    ("Atlas", "test-model"),
+    ("W" * 60, "M" * 180),
+    ("First\nSecond\nThird\nFourth", "local-model"),
+])
+def test_response_slide_provenance_survives_long_labels(name: str, model: str) -> None:
+    """Every page keeps the timestamp visible and the complete model identity available."""
+    fixture = mission()
+    fixture["created"] = "2026-12-19T16:04:38.740000+00:00"
+    fixture["steps"][0].update(name=name, model=model)
+    deck = Presentation(io.BytesIO(export_mission(fixture, "pptx")))
+    for slide in deck.slides:
+        footer = slide.shapes[2].text
+        notes = slide.notes_slide.notes_text_frame.text
+        assert len(footer.splitlines()) == 1
+        assert fixture["created"] in footer
+        assert fixture["prompt"] in notes
+        if name == "Atlas":
+            assert footer == f"{name} · {model} · {fixture['created']}"
+        else:
+            assert "speaker notes" in footer
+            assert name in notes and model in notes
+
+
 def test_standard_response_retains_normal_page_density() -> None:
     """An ordinary fourteen-line response still fits on one page."""
     fixture = mission()
