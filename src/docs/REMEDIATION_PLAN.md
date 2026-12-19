@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Wide text in standard PowerPoint exports — 19 December 2026
+
+- Standard response exports now estimate character widths before counting lines per slide. Previously, fourteen lines of 72 wide Latin letters could wrap past the slide edge.
+- LibreOffice rendered the app's synthetic W sample with body text extending to 767 points on a 540-point slide before the fix. Afterward, all 1,008 characters fit across two slides, ending at 431 points on each. M and CJK samples also fit across two slides. Ordinary prose stayed on one slide.
+- All 1,017 tests, three JavaScript checks and the 80-file preflight passed. Widths remain estimates. These measurements cover the tested renderer and standard exports only. Native PowerPoint and template-specific layouts remain separate checks.
+
 ### Interrupted history lookup — 19 December 2026
 
 - After a lost response, the workspace now checks history up to three times for the submission ID. A second click on the same page cannot submit more work while confirmation is pending.

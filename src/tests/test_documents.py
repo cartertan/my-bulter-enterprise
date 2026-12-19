@@ -89,6 +89,29 @@ def test_exports_roundtrip_and_endpoint(tmp_path: Path) -> None:
         export_mission({**fixture, "status": "failed"}, "docx")
 
 
+def test_standard_response_retains_normal_page_density() -> None:
+    """An ordinary fourteen-line response still fits on one page."""
+    fixture = mission()
+    line = "Architecture boundaries and operational requirements for implementation."
+    fixture["steps"][0]["output"] = "\n".join([line] * 14)
+    deck = Presentation(io.BytesIO(export_mission(fixture, "pptx")))
+    assert len(deck.slides) == 1
+    assert deck.slides[0].shapes[1].text.splitlines() == [line] * 14
+
+
+@pytest.mark.parametrize("glyph", ["W", "M", "界"])
+def test_wide_response_paginates_before_powerpoint_wraps(glyph: str) -> None:
+    """A full page of wide text must reserve space for all visible lines."""
+    fixture = mission()
+    fixture["steps"][0]["output"] = "\n".join([glyph * 72] * 14)
+    deck = Presentation(io.BytesIO(export_mission(fixture, "pptx")))
+    bodies = [slide.shapes[1].text.splitlines() for slide in deck.slides]
+    assert len(bodies) >= 2
+    assert all(len(lines) <= 14 for lines in bodies)
+    assert all(len(line) <= 40 for lines in bodies for line in lines)
+    assert "".join(line for lines in bodies for line in lines) == glyph * 1008
+
+
 def test_extraction_tables_and_bomb_guard() -> None:
     """Tables are extracted; compressed oversized Office payloads are refused."""
     document = Document()

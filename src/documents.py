@@ -116,6 +116,23 @@ def chunks(text: str, size: int = 2600) -> list[str]:
     return [part for part in result if part]
 
 
+def response_slide_lines(text: str) -> list[str]:
+    """Count likely visual wraps before paginating the standard 20-point response."""
+    lines = []
+    for line in text.splitlines():
+        for part in textwrap.wrap(line, width=72, replace_whitespace=False) or [""]:
+            # The 12-inch box has about 42 em after margins. Reserve two for
+            # font substitution and count wide Latin letters as well as CJK.
+            width = sum(1.0 if char in "WMwm@%" or unicodedata.east_asian_width(char) in "WF"
+                        else 0.8 if char.isupper() else 0.3 if char in " il.,:" else 0.55
+                        for char in part)
+            if width > 40:
+                lines.extend(textwrap.wrap(part, width=40, replace_whitespace=False))
+            else:
+                lines.append(part)
+    return lines
+
+
 def export_mission(mission: dict, format_name: str) -> bytes:
     """Export the final completed response; preserve wording and provenance."""
     if mission.get("status") != "completed" or not mission.get("steps"):
@@ -158,10 +175,7 @@ def export_mission(mission: dict, format_name: str) -> bytes:
         from pptx.dml.color import RGBColor
         deck = Presentation()
         deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
-        # Bounded lines preserve every word without allowing a dense response to overflow.
-        lines = [part for line in text.splitlines() for part in
-                 (textwrap.wrap(line, width=42 if any(unicodedata.east_asian_width(c) in "WF" for c in line) else 72,
-                                replace_whitespace=False) or [""])]
+        lines = response_slide_lines(text)
         pages = [lines[i:i + 14] for i in range(0, len(lines), 14)]
         for index, page in enumerate(pages):
             slide = deck.slides.add_slide(deck.slide_layouts[6])
