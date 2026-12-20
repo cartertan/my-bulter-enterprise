@@ -563,6 +563,41 @@ def test_multiline_exact_edit_preserves_spacing_and_link_scope(kind: str, linked
     assert links == ([("Citation", url)] if linked else [])
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+@pytest.mark.parametrize("middle", [None, "", "Details"])
+def test_exact_edit_reuses_existing_breaks_and_styles(kind: str, middle: str | None) -> None:
+    """Rewriting both lines must not duplicate native separators or lose second-line styling."""
+    blank = middle is not None
+    doc = Document() if kind == "docx" else Presentation()
+    if kind == "docx":
+        paragraph = doc.add_paragraph()
+        paragraph.add_run("Price\t10" + ("\n\n" if blank else "\n"))
+        tail = paragraph.add_run("Tax\t2")
+        old = "Price10Tax2"
+    else:
+        slide = doc.slides.add_slide(doc.slide_layouts[6])
+        paragraph = slide.shapes.add_textbox(0, 0, 3000000, 2000000).text_frame.paragraphs[0]
+        paragraph.add_run().text = "Price\t10"
+        paragraph.add_line_break()
+        if blank:
+            paragraph.add_line_break()
+        tail = paragraph.add_run()
+        tail.text = "Tax\t2"
+        old = "Price\t10Tax\t2"
+    tail.font.bold = True
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    new = "Cost\t30" + (f"\r\n{middle}\r\n" if blank else "\r\n") + "Fee\t4"
+    edits = {"replacements": [{"old": old, "new": new}]}
+    result = edited_output(buffer.getvalue(), "terms." + kind, completed(json.dumps(edits)))
+    if kind == "docx":
+        exported = Document(io.BytesIO(result)).paragraphs[0]
+    else:
+        exported = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
+    assert exported.text.replace("\v", "\n") == new.replace("\r\n", "\n")
+    assert exported.runs[-1].font.bold and exported.runs[-1].text == "Fee\t4"
+
+
 def test_insert_before_citation_uses_plain_run() -> None:
     """Inserting at the first linked character must not extend the link."""
     document = Document(io.BytesIO(linked_office("docx", "Citation", "https://example.com/source")))

@@ -478,6 +478,50 @@ def _edit_run_span(nodes: list[ET._Element], old: str, new: str) -> None:
         nodes[index].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
 
 
+def _edit_segments(nodes: list[ET._Element], ns: str, new: str) -> list[tuple[list[ET._Element], str]]:
+    """Reuse native separators when the replacement follows the source layout."""
+    text_tag = f"{{{ns}}}t"
+    text_nodes = [node for node in nodes if node.tag == text_tag]
+    if len(text_nodes) == len(nodes):
+        return [(text_nodes, new)]
+
+    # PowerPoint tabs are literal text. Word stores them as separate elements.
+    pattern = r"(\r\n|[\r\n\t])" if "wordprocessingml" in ns else r"(\r\n|[\r\n])"
+    parts = re.split(pattern, new)
+    separators = [node for node in nodes if node.tag != text_tag]
+    if _review_text(separators, ns) != "".join("\t" if part == "\t" else "\n" for part in parts[1::2]):
+        # Keep the existing whole-paragraph behavior for flat replacements.
+        return [(text_nodes, new)]
+
+    groups = [[]]
+    for node in nodes:
+        if node.tag == text_tag:
+            groups[-1].append(node)
+        else:
+            groups.append([])
+    segments = []
+    for index, (group, replacement) in enumerate(zip(groups, parts[::2])):
+        if not any(node.text for node in group):
+            if replacement:
+                # Empty fields have no text run. Anchor them beside the existing separator.
+                anchor = separators[index - 1] if index else separators[0]
+                text = ET.Element(text_tag)
+                text.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                text.text = replacement
+                if "wordprocessingml" in ns:
+                    sibling = text
+                else:
+                    sibling = ET.Element(f"{{{ns}}}r")
+                    sibling.append(text)
+                if index:
+                    anchor.addnext(sibling)
+                else:
+                    anchor.addprevious(sibling)
+            continue
+        segments.append((group, replacement))
+    return segments
+
+
 def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
     """Apply validated exact-text edits to a new package; never invent edit targets."""
     if mission.get("status") != "completed":
@@ -526,14 +570,20 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if item.filename.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"
                 changed = False
                 spacing_nodes = []
-                for nodes in _paragraph_runs(root, ns):
-                    old = "".join(node.text or "" for node in nodes)
-                    if old in replacements and old != replacements[old]:
-                        original = [node.text for node in nodes]
-                        added = _edit_paragraph_runs(nodes, old, replacements[old])
+                for nodes in _paragraph_runs(root, ns, preserve_spacing=True):
+                    # Match the same flat paragraph keys supplied to the author.
+                    old = "".join(node.text or "" for node in nodes if node.tag == f"{{{ns}}}t")
+                    if old not in replacements or old == replacements[old]:
+                        continue
+                    changed = True
+                    for group, replacement in _edit_segments(nodes, ns, replacements[old]):
+                        original = [node.text for node in group]
+                        value = "".join(text or "" for text in original)
+                        if value == replacement:
+                            continue
+                        added = _edit_paragraph_runs(group, value, replacement)
                         spacing_nodes.extend(added)
-                        spacing_nodes.extend(node for node, value in zip(nodes, original) if node.text != value)
-                        changed = True
+                        spacing_nodes.extend(node for node, text in zip(group, original) if node.text != text)
                 # Split after matching all paragraphs so generated lines cannot become edit targets.
                 for node in spacing_nodes:
                     if item.filename == "word/document.xml":

@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Reusing existing line breaks — 20 December 2026
+
+- Word and PowerPoint edits now reuse matching native separators so replacing multiple lines preserves their separate styling without duplicating breaks. A blank line can stay blank or receive text.
+- Four cases reproduced the failure. All six new cases passed, along with the full 1,076-test suite, three JavaScript checks and the 80-file preflight.
+- Isolated two-agent missions with simulated responses returned both downloads over HTTP 200. Reviewer text and reopened files matched the intended three lines. Acceptance remained `not_assessed`. Different separator sequences retain the previous behavior. Desktop layout remains unverified.
+
 ### Multiline exact edits — 20 December 2026
 
 - New line breaks in exact replacements use native Word and PowerPoint elements in ordinary runs. Word tabs use native tab elements. Added lines around an unambiguous unchanged citation stay outside the link.
