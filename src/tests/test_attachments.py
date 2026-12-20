@@ -598,6 +598,31 @@ def test_exact_edit_reuses_existing_breaks_and_styles(kind: str, middle: str | N
     assert exported.runs[-1].font.bold and exported.runs[-1].text == "Fee\t4"
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+def test_visible_edit_targets_distinguish_flat_and_broken_lines(kind: str) -> None:
+    """A line break distinguishes otherwise identical targets only for new missions."""
+    doc = Document() if kind == "docx" else Presentation()
+    if kind == "docx":
+        doc.add_paragraph("Total35")
+        doc.add_paragraph("Total\t35")
+        separator = "\t"
+    else:
+        slide = doc.slides.add_slide(doc.slide_layouts[6])
+        slide.shapes.add_textbox(0, 0, 3000000, 2000000).text = "Total35\nTotal\v35"
+        separator = "\n"
+    buf = io.BytesIO()
+    doc.save(buf)
+    filename = "sample." + kind
+    old, new = "Total" + separator + "35", "Total" + separator + "45"
+    mission = completed(json.dumps({"replacements": [{"old": old, "new": new}]}))
+    mission["office_edit_version"] = 2
+    result = edited_output(buf.getvalue(), filename, mission)
+    assert office_paragraphs(result, filename, preserve_spacing=True) == ["Total35", new]
+    legacy = completed(json.dumps({"replacements": [{"old": "Total35", "new": "Total45"}]}))
+    with pytest.raises(ValueError, match="ambiguous"):
+        edited_output(buf.getvalue(), filename, legacy)
+
+
 def test_insert_before_citation_uses_plain_run() -> None:
     """Inserting at the first linked character must not extend the link."""
     document = Document(io.BytesIO(linked_office("docx", "Citation", "https://example.com/source")))
@@ -996,7 +1021,7 @@ def test_powerpoint_edit_follows_slide_order_and_pairs_notes(tmp_path: Path, mon
             "attachment_ids": [upload["id"]], "template_id": upload["id"], "attachment_mode": "edit",
             "review_criteria": ["Contains updated title"]}).raise_for_status()
         mission = wait_mission(client)
-        assert json.loads(calls[0][0]["files"][0]["text"])["editable_paragraphs"] == ["First", "Secondline"]
+        assert json.loads(calls[0][0]["files"][0]["text"])["editable_paragraphs"] == ["First", "Second\nline"]
         assert json.loads(calls[1][-1]["output"])["paragraphs"] == [
             "Updated", "Speaker notes: First\nnote", "Second\nline", "Speaker notes: Second\nnote"]
         download = client.get(f"/api/missions/{mission['id']}/export/pptx?use_template=true")

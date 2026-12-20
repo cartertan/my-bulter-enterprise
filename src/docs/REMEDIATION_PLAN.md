@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Office edit targets — 20 December 2026
+
+- Authors now receive native line breaks and tabs in editable text. New missions distinguish paragraphs that previously looked identical after separators were removed. Older missions keep their original matching rules.
+- Three focused cases failed before the fix. Shortening the author instructions restored the existing context boundary test. All 1,078 tests, three JavaScript checks and the 80-file preflight passed.
+- Four isolated Word and PowerPoint missions with simulated responses returned HTTP 200 downloads. Both solo and two-agent edits preserved the intended three lines. Reviewer inputs matched the reopened outputs. Acceptance remained `not_assessed`. Live model behavior and desktop layout remain unverified.
+
 ### Reusing existing line breaks — 20 December 2026
 
 - Word and PowerPoint edits now reuse matching native separators so replacing multiple lines preserves their separate styling without duplicating breaks. A blank line can stay blank or receive text.

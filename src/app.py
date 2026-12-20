@@ -1382,9 +1382,10 @@ def office_author_guidance(mode: str | None) -> str:
     """Supply the same Office instructions for preflight and generation."""
     if mode not in {"edit", "reuse_design"}:
         return ""
-    guidance = ('\nThis is an Office text-edit task. Return only a JSON object '
+    guidance = ('\nOffice text-edit task. Return only JSON '
                 '{"replacements":[{"old":"exact full source paragraph","new":"replacement text"}]}. '
-                'Use unique exact paragraphs from the supplied editable paragraphs. No markdown fences. '
+                'Use unique exact editable paragraphs. No markdown fences. '
+                'Keep line breaks and tabs in old and new. '
                 'At most 100 replacements. Preserve facts unless the user asks to change them. '
                 'No layout or image edits are supported. ')
     if mode == "reuse_design":
@@ -2504,7 +2505,8 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                             template = verified_template(mission)
                             artifact_bytes = await asyncio.to_thread(
                                 edited_output, base64.b64decode(template["raw"]), template["filename"],
-                                {"status": "completed", "steps": [step]})
+                                {"status": "completed", "steps": [step],
+                                 "office_edit_version": mission.get("office_edit_version")})
                             step["status"] = "completed"
                         except ValueError as exc:
                             step["status"] = "failed"
@@ -2680,7 +2682,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     await asyncio.to_thread(compose_presentation, preview, [], base64.b64decode(template["raw"]))
                 elif data.attachment_mode in {"reuse_design", "edit"}:
                     paragraphs = await asyncio.to_thread(office_paragraphs, base64.b64decode(template["raw"]),
-                                                         template["filename"], presentation_order=True)
+                                                         template["filename"], presentation_order=True, preserve_spacing=True)
                     for item in attachments:
                         if item["id"] == data.template_id:
                             item["text"] = json.dumps({"editable_paragraphs": paragraphs}, ensure_ascii=False)
@@ -2770,6 +2772,9 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                    "attachments": attachments, "template_id": data.template_id, "attachment_mode": data.attachment_mode, "attachment_cloud_consent": data.attachment_cloud_consent,
                    "review_partial_output": data.review_partial_output, "acceptance_status": "not_assessed",
                    "telegram_chat_id": telegram_connection.get("chat_id") if data.telegram_notify else None}
+        if data.attachment_mode in {"reuse_design", "edit"}:
+            # Retries and downloads must use the same paragraph keys as the author.
+            mission["office_edit_version"] = 2
         store.put("mission", mission)
         tasks[mission["id"]] = asyncio.create_task(execute(mission, bots, memories, cloud))
         return mission

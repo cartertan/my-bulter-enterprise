@@ -545,7 +545,8 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
         edits = payload["replacements"]
         if not isinstance(edits, list) or not 1 <= len(edits) <= 100:
             raise ValueError
-        paragraphs = office_paragraphs(data, filename)
+        preserve_spacing = mission.get("office_edit_version") == 2
+        paragraphs = office_paragraphs(data, filename, preserve_spacing=preserve_spacing)
         replacements = {}
         for edit in edits:
             if not isinstance(edit, dict) or set(edit) != {"old", "new"}:
@@ -571,8 +572,9 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
                 changed = False
                 spacing_nodes = []
                 for nodes in _paragraph_runs(root, ns, preserve_spacing=True):
-                    # Match the same flat paragraph keys supplied to the author.
-                    old = "".join(node.text or "" for node in nodes if node.tag == f"{{{ns}}}t")
+                    # Older missions received keys with native separators omitted.
+                    old = (_review_text(nodes, ns) if preserve_spacing else
+                           "".join(node.text or "" for node in nodes if node.tag == f"{{{ns}}}t"))
                     if old not in replacements or old == replacements[old]:
                         continue
                     changed = True
