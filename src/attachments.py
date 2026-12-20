@@ -14,6 +14,7 @@ import warnings
 import zipfile
 from bisect import bisect_right
 from collections.abc import Iterator
+from copy import deepcopy
 from itertools import accumulate, groupby
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -156,6 +157,34 @@ def _word_spacing(node: ET._Element, ns: str) -> None:
             cursor = segment
 
 
+def _slide_spacing(node: ET._Element, ns: str, remaining: int) -> int:
+    """Encode PowerPoint soft breaks as siblings of the styled text run."""
+    run = node.getparent()
+    lines = re.split(r"\r\n|[\r\n]", node.text or "")
+    if len(lines) == 1 or run.tag != f"{{{ns}}}r":
+        return remaining
+    style = run.find(f"{{{ns}}}rPr")
+    # Bound repeated style copies across all slides in an untrusted template.
+    style_size = len(ET.tostring(style)) if style is not None else 0
+    remaining -= (len(lines) - 1) * (64 + style_size)
+    if remaining < 0:
+        raise ValueError("PowerPoint line formatting is too large. Shorten the response or simplify the template.")
+    node.text = lines[0]
+    cursor = run
+    for line in lines[1:]:
+        br = ET.Element(f"{{{ns}}}br")
+        cursor.addnext(br)
+        cursor = br
+        if line:
+            segment = ET.Element(run.tag)
+            if style is not None:
+                segment.append(deepcopy(style))
+            ET.SubElement(segment, node.tag, attrib=dict(node.attrib)).text = line
+            cursor.addnext(segment)
+            cursor = segment
+    return remaining
+
+
 def template_output(data: bytes, filename: str, mission: dict) -> bytes:
     """Replace explicit markers, including split runs, while retaining Office parts."""
     if mission.get("status") != "completed":
@@ -167,6 +196,7 @@ def template_output(data: bytes, filename: str, mission: dict) -> bytes:
     replacements = {"{{RESPONSE}}": mission["steps"][-1]["output"], "{{REQUEST}}": mission["prompt"]}
     output = io.BytesIO()
     count = 0
+    spacing_budget = MAX_UPLOAD
     with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as destination:
         for item in source.infolist():
             content = source.read(item.filename)
@@ -197,10 +227,13 @@ def template_output(data: bytes, filename: str, mission: dict) -> bytes:
                             node.text = prefix + (replacements[key] if index == first else "") + suffix_text
                             node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
                     # Split only after all replacements so original offsets remain valid.
-                    if suffix == ".docx":
-                        for node, original in zip(nodes, runs):
-                            if node.text != original:
-                                _word_spacing(node, ns)
+                    for node, original in zip(nodes, runs):
+                        if node.text == original:
+                            continue
+                        if suffix == ".docx":
+                            _word_spacing(node, ns)
+                        else:
+                            spacing_budget = _slide_spacing(node, ns, spacing_budget)
                 if changed:
                     content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             destination.writestr(item, content)

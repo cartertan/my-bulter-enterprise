@@ -1,4 +1,11 @@
 ## Mission reliability and artifact delivery remediation
+
+### PowerPoint placeholder line breaks — 20 December 2026
+
+- Multiline requests and responses in ordinary PowerPoint template runs now use native soft breaks. Blank lines and run styling survive export. A shared limit bounds the extra formatting copied across slides.
+- The styled split-marker regression failed before the change. Both new tests and all 1,065 tests passed, along with three JavaScript checks and the 80-file preflight.
+- An isolated app mission with a simulated author returned a completed PPTX download (HTTP 200). Reopening confirmed the line breaks and only the first slide XML changed. Acceptance remained `not_assessed`. Desktop rendering and text fit remain unverified.
+
 ### Adjacent citations — 20 December 2026
 
 - Exact Word and PowerPoint edits keep distinct destinations when inserting plain prose between touching citation labels with a unique ordered match. Adjacent PowerPoint runs sharing a relationship remain grouped.

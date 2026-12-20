@@ -88,6 +88,35 @@ def test_word_template_keeps_native_line_breaks_and_tabs() -> None:
     assert exported.runs[-1].text == " after"
 
 
+def test_pptx_template_uses_native_breaks_in_styled_runs() -> None:
+    """Soft breaks retain blank lines, styles and the following run."""
+    deck = Presentation(io.BytesIO(office("pptx", "Before {{REQUEST}} / {{RES")))
+    paragraph = deck.slides[0].shapes[0].text_frame.paragraphs[0]
+    paragraph.runs[0].font.bold = True
+    tail = paragraph.add_run()
+    tail.text = "PONSE}} after"
+    tail.font.italic = True
+    buffer = io.BytesIO()
+    deck.save(buffer)
+    mission = completed("Alpha\r\nBeta\n\nGamma\tDelta")
+    mission["prompt"] = "One\rTwo"
+    result = template_output(buffer.getvalue(), "slides.pptx", mission)
+    exported = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
+    assert exported.text == "Before One\vTwo / Alpha\vBeta\v\vGamma\tDelta after"
+    assert len(exported._p.xpath("./a:br")) == 4
+    assert all(run.font.bold for run in exported.runs[:-1])
+    assert exported.runs[-1].font.italic and exported.runs[-1].text == " after"
+
+
+def test_pptx_break_budget_is_shared_across_markers(monkeypatch) -> None:
+    """Each marker alone fits the synthetic budget, but both together exceed it."""
+    monkeypatch.setattr("src.attachments.MAX_UPLOAD", 64)
+    mission = completed("First\nSecond")
+    template_output(office("pptx", "{{RESPONSE}}"), "slides.pptx", mission)
+    with pytest.raises(ValueError, match="line formatting"):
+        template_output(office("pptx", "{{RESPONSE}}\n{{RESPONSE}}"), "slides.pptx", mission)
+
+
 def test_boxed_response_is_inserted_once() -> None:
     """Literal markers in generated text must never expand into the original prompt."""
     source = boxed_template("Cover", "{{RESPONSE}}")
