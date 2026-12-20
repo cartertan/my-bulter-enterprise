@@ -311,23 +311,16 @@ def _citation_positions(text: str, labels: list[str]) -> list[int] | None:
     return positions
 
 
-def _surround_citation(runs: list[ET._Element], old: str, new: str) -> bool:
-    """Add plain sibling runs around a unique, unchanged standalone citation."""
-    if any(char in new for char in "\r\n\t"):
-        return False
-    positions = _citation_positions(new, [old])
-    if positions is None:
-        return False
-    start = positions[0]
-    before, after = new[:start], new[start + len(old):]
+def _add_citation_edges(first_node: ET._Element, last_node: ET._Element, before: str, after: str) -> bool:
+    """Insert plain text outside the first and last citation wrappers."""
     # Do not split a renamed label such as "References" after "Reference".
     if (before and before[-1].isalnum()) or (after and after[0].isalnum()):
         return False
-    ns = ET.QName(runs[0]).namespace
+    ns = ET.QName(first_node).namespace
     word = ns == "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     # Word wraps runs in a hyperlink. DrawingML puts the link on the run itself.
     tag = f"{{{ns}}}hyperlink" if word else f"{{{ns}}}r"
-    first, last = (next(node.iterancestors(tag), None) for node in (runs[0], runs[-1]))
+    first, last = (next(node.iterancestors(tag), None) for node in (first_node, last_node))
     if first is None or last is None or first.getparent() is not last.getparent():
         return False
     for value, insert in ((before, first.addprevious), (after, last.addnext)):
@@ -344,16 +337,21 @@ def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
     """Keep unchanged citation labels in order when surrounding prose changes."""
     groups = [(linked, list(group)) for linked, group in groupby(
         (node for node in nodes if node.text), key=_linked_text)]
-    if len(groups) == 1 and groups[0][0] and _surround_citation(groups[0][1], old, new):
-        return
-    if len(groups) < 3:
+    linked_runs = [runs for linked, runs in groups if linked]
+    if not linked_runs:
         _edit_run_span(nodes, old, new)
         return
 
     # Plan all spans before mutating XML. Leave each destination on its original run.
-    labels = ["".join(node.text for node in runs) for linked, runs in groups if linked]
+    labels = ["".join(node.text for node in runs) for runs in linked_runs]
     positions = _citation_positions(new, labels)
     if positions is None or _citation_positions(old, labels) is None:
+        _edit_run_span(nodes, old, new)
+        return
+    # A citation at a paragraph boundary has no plain run for added prose.
+    before = new[:positions[0]] if groups[0][0] else ""
+    after = new[positions[-1] + len(labels[-1]):] if groups[-1][0] else ""
+    if len(groups) == 2 and not (before or after):
         _edit_run_span(nodes, old, new)
         return
     anchors = iter(zip(labels, positions))
@@ -365,18 +363,17 @@ def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
             plain = runs
             continue
         label, position = next(anchors)
-        if not plain and position != cursor:
-            _edit_run_span(nodes, old, new)
-            return
         if plain:
             edits.append((plain, new[cursor:position]))
         cursor = position + len(label)
         plain = []
     if plain:
         edits.append((plain, new[cursor:]))
-    elif cursor != len(new):
-        _edit_run_span(nodes, old, new)
-        return
+    if before or after:
+        if any(char in new for char in "\r\n\t") or not _add_citation_edges(
+                linked_runs[0][0], linked_runs[-1][-1], before, after):
+            _edit_run_span(nodes, old, new)
+            return
     for runs, replacement in edits:
         original = "".join(node.text for node in runs)
         if original != replacement:

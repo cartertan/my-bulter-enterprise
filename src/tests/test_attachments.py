@@ -432,7 +432,8 @@ def test_exact_edit_preserves_adjacent_citation_and_style(kind: str, new: str) -
 
 @pytest.mark.parametrize("kind", ["docx", "pptx"])
 @pytest.mark.parametrize("second_label", ["Source B", "Source A"])
-def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str) -> None:
+@pytest.mark.parametrize("prefix,suffix", [("Read ", " now."), ("", ""), ("Read ", ""), ("", " now.")])
+def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str, prefix: str, suffix: str) -> None:
     """Rewriting surrounding prose leaves both original labels and destinations intact."""
     targets = ["https://example.com/first", "https://example.com/second"]
     document = (Document if kind == "docx" else Presentation)(
@@ -443,7 +444,8 @@ def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str) 
         from docx.oxml.ns import qn
         paragraph = document.paragraphs[0]
         first = paragraph.hyperlinks[0]._hyperlink
-        first.addprevious(paragraph.add_run("Read ")._r)
+        if prefix:
+            first.addprevious(paragraph.add_run(prefix)._r)
         paragraph.add_run(" and ")
         second = deepcopy(first)
         second.set(qn("r:id"), document.part.relate_to(targets[1], RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
@@ -451,18 +453,20 @@ def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str) 
         paragraph._p.append(second)
     else:
         paragraph = document.slides[0].shapes[0].text_frame.paragraphs[0]
-        lead = paragraph.add_run()
-        lead.text = "Read "
-        paragraph.runs[0]._r.addprevious(lead._r)
+        if prefix:
+            lead = paragraph.add_run()
+            lead.text = prefix
+            paragraph.runs[0]._r.addprevious(lead._r)
         paragraph.add_run().text = " and "
         second = paragraph.add_run()
         second.text = second_label
         second.hyperlink.address = targets[1]
-    paragraph.add_run().text = " now."
+    if suffix:
+        paragraph.add_run().text = suffix
     buffer = io.BytesIO()
     document.save(buffer)
     new = f"Compare Source A with {second_label} tomorrow."
-    edits = {"replacements": [{"old": f"Read Source A and {second_label} now.", "new": new}]}
+    edits = {"replacements": [{"old": f"{prefix}Source A and {second_label}{suffix}", "new": new}]}
     result = edited_output(buffer.getvalue(), "source." + kind, completed(json.dumps(edits)))
     if kind == "docx":
         exported = Document(io.BytesIO(result)).paragraphs[0]

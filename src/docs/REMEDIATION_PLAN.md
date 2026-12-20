@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Citations at paragraph boundaries — 20 December 2026
+
+- Word and PowerPoint exact edits now keep added prose outside unchanged links at either end of a paragraph, including repeated labels with distinct destinations when their order is unambiguous.
+- Twelve new cases failed before the change. Two isolated app missions with simulated authors and reviewers produced downloads matching their reviewed hashes. Both reopened with the intended wording, clickable label and original HTTPS destination.
+- All 1,047 tests, three JavaScript checks and the 80-file preflight passed. Ambiguous matches and multiline additions at paragraph boundaries retain the previous behavior. User acceptance remains unassessed.
+
 ### Standalone Office citations — 20 December 2026
 
 - When an exact edit adds prose around a standalone citation, the original label stays clickable and the added text remains plain. This covers unambiguous single-line additions in Word and PowerPoint. Renamed labels, ambiguous matches and multiline changes retain the previous edit behavior.
