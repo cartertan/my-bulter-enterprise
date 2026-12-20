@@ -481,6 +481,25 @@ def test_repeated_links_require_unambiguous_positions(text: str) -> None:
     assert _citation_positions(text, ["Ref", "Ref"]) is None
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+@pytest.mark.parametrize("new", ["Read Citation", "Citation for details", "Read Citation for details", "Citations"])
+def test_link_only_paragraph_keeps_added_prose_unlinked(kind: str, new: str) -> None:
+    """A citation alone on its line must not absorb new surrounding prose."""
+    url = "https://example.com/source"
+    source = linked_office(kind, "Citation", url)
+    edits = {"replacements": [{"old": "Citation", "new": new}]}
+    result = edited_output(source, "source." + kind, completed(json.dumps(edits)))
+    if kind == "docx":
+        paragraph = Document(io.BytesIO(result)).paragraphs[0]
+        links = [(link.text, link.address) for link in paragraph.hyperlinks]
+    else:
+        paragraph = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
+        links = [(run.text, run.hyperlink.address) for run in paragraph.runs if run.hyperlink.address]
+    assert paragraph.text == new
+    expected = "Citations" if new == "Citations" else "Citation"
+    assert links == [(expected, url)]
+
+
 def test_insert_before_citation_uses_plain_run() -> None:
     """Inserting at the first linked character must not extend the link."""
     document = Document(io.BytesIO(linked_office("docx", "Citation", "https://example.com/source")))

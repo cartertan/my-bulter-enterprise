@@ -311,10 +311,41 @@ def _citation_positions(text: str, labels: list[str]) -> list[int] | None:
     return positions
 
 
+def _surround_citation(runs: list[ET._Element], old: str, new: str) -> bool:
+    """Add plain sibling runs around a unique, unchanged standalone citation."""
+    if any(char in new for char in "\r\n\t"):
+        return False
+    positions = _citation_positions(new, [old])
+    if positions is None:
+        return False
+    start = positions[0]
+    before, after = new[:start], new[start + len(old):]
+    # Do not split a renamed label such as "References" after "Reference".
+    if (before and before[-1].isalnum()) or (after and after[0].isalnum()):
+        return False
+    ns = ET.QName(runs[0]).namespace
+    word = ns == "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    # Word wraps runs in a hyperlink. DrawingML puts the link on the run itself.
+    tag = f"{{{ns}}}hyperlink" if word else f"{{{ns}}}r"
+    first, last = (next(node.iterancestors(tag), None) for node in (runs[0], runs[-1]))
+    if first is None or last is None or first.getparent() is not last.getparent():
+        return False
+    for value, insert in ((before, first.addprevious), (after, last.addnext)):
+        if value:
+            run = ET.Element(f"{{{ns}}}r")
+            text = ET.SubElement(run, f"{{{ns}}}t")
+            text.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            text.text = value
+            insert(run)
+    return True
+
+
 def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
     """Keep unchanged citation labels in order when surrounding prose changes."""
     groups = [(linked, list(group)) for linked, group in groupby(
         (node for node in nodes if node.text), key=_linked_text)]
+    if len(groups) == 1 and groups[0][0] and _surround_citation(groups[0][1], old, new):
+        return
     if len(groups) < 3:
         _edit_run_span(nodes, old, new)
         return
