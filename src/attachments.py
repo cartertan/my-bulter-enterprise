@@ -371,25 +371,26 @@ def _citation_positions(text: str, labels: list[str]) -> list[int] | None:
 
 
 def _add_citation_prose(first_node: ET._Element, last_node: ET._Element, before: str, after: str,
-                        gaps: list[tuple[ET._Element, str]]) -> bool:
+                        gaps: list[tuple[ET._Element, str]]) -> list[ET._Element] | None:
     """Insert plain text around and between citation wrappers."""
     # Do not split a renamed label such as "References" after "Reference".
     if (before and before[-1].isalnum()) or (after and after[0].isalnum()):
-        return False
+        return None
     ns = ET.QName(first_node).namespace
     word = ns == "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     # Word wraps runs in a hyperlink. DrawingML puts the link on the run itself.
     tag = f"{{{ns}}}hyperlink" if word else f"{{{ns}}}r"
     first, last = (next(node.iterancestors(tag), None) for node in (first_node, last_node))
     if first is None or last is None or first.getparent() is not last.getparent():
-        return False
+        return None
     # Validate all insertion points before changing the paragraph.
     insertions = [(before, first.addprevious), (after, last.addnext)]
     for node, value in gaps:
         right = next(node.iterancestors(tag), None)
         if right is None or right.getparent() is not first.getparent():
-            return False
+            return None
         insertions.append((value, right.addprevious))
+    added = []
     for value, insert in insertions:
         if value:
             run = ET.Element(f"{{{ns}}}r")
@@ -397,30 +398,31 @@ def _add_citation_prose(first_node: ET._Element, last_node: ET._Element, before:
             text.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
             text.text = value
             insert(run)
-    return True
+            added.append(text)
+    return added
 
 
-def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
-    """Keep unchanged citation labels in order when surrounding prose changes."""
+def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> list[ET._Element]:
+    """Keep citation labels in order and return any newly inserted text nodes."""
     groups = [(key is not None, list(group)) for key, group in groupby(
         (node for node in nodes if node.text), key=_citation_group)]
     linked_runs = [runs for linked, runs in groups if linked]
     if not linked_runs:
         _edit_run_span(nodes, old, new)
-        return
+        return []
 
     # Plan all spans before mutating XML. Leave each destination on its original run.
     labels = ["".join(node.text for node in runs) for runs in linked_runs]
     positions = _citation_positions(new, labels)
     if positions is None or _citation_positions(old, labels) is None:
         _edit_run_span(nodes, old, new)
-        return
+        return []
     # A citation at a paragraph boundary has no plain run for added prose.
     before = new[:positions[0]] if groups[0][0] else ""
     after = new[positions[-1] + len(labels[-1]):] if groups[-1][0] else ""
     if len(groups) == 2 and len(linked_runs) == 1 and not (before or after):
         _edit_run_span(nodes, old, new)
-        return
+        return []
     anchors = iter(zip(labels, positions))
     edits = []
     gaps = []
@@ -439,15 +441,17 @@ def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
         plain = []
     if plain:
         edits.append((plain, new[cursor:]))
+    added = []
     if before or after or gaps:
-        if any(char in new for char in "\r\n\t") or not _add_citation_prose(
-                linked_runs[0][0], linked_runs[-1][-1], before, after, gaps):
+        added = _add_citation_prose(linked_runs[0][0], linked_runs[-1][-1], before, after, gaps)
+        if added is None:
             _edit_run_span(nodes, old, new)
-            return
+            return []
     for runs, replacement in edits:
         original = "".join(node.text for node in runs)
         if original != replacement:
             _edit_run_span(runs, original, replacement)
+    return added
 
 
 def _edit_run_span(nodes: list[ET._Element], old: str, new: str) -> None:
@@ -510,6 +514,7 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
         raise ValueError("The proposed edits are invalid or ambiguous. Ask for JSON replacements targeting unique, exact source paragraphs.") from exc
     if all(old == new for old, new in replacements.items()):
         raise ValueError("The proposed edits leave all source text unchanged. Request at least one changed paragraph.")
+    spacing_budget = MAX_UPLOAD
     # Reuse the package security checks before constructing the replacement copy.
     output = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as destination:
@@ -520,11 +525,21 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
                 root = ET.fromstring(content, parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if item.filename.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"
                 changed = False
+                spacing_nodes = []
                 for nodes in _paragraph_runs(root, ns):
                     old = "".join(node.text or "" for node in nodes)
                     if old in replacements and old != replacements[old]:
-                        _edit_paragraph_runs(nodes, old, replacements[old])
+                        original = [node.text for node in nodes]
+                        added = _edit_paragraph_runs(nodes, old, replacements[old])
+                        spacing_nodes.extend(added)
+                        spacing_nodes.extend(node for node, value in zip(nodes, original) if node.text != value)
                         changed = True
+                # Split after matching all paragraphs so generated lines cannot become edit targets.
+                for node in spacing_nodes:
+                    if item.filename == "word/document.xml":
+                        _word_spacing(node, ns)
+                    else:
+                        spacing_budget = _slide_spacing(node, ns, spacing_budget)
                 if changed:
                     content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             destination.writestr(item, content)

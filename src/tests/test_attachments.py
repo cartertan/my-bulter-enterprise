@@ -537,6 +537,32 @@ def test_link_only_paragraph_keeps_added_prose_unlinked(kind: str, new: str) -> 
     assert links == [(expected, url)]
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_multiline_exact_edit_preserves_spacing_and_link_scope(kind: str, linked: bool) -> None:
+    """Only the original source label should be clickable across new line breaks."""
+    url = "https://example.com/source"
+    source = linked_office(kind, "Citation", url) if linked else office(kind, "Old")
+    old = "Citation" if linked else "Old"
+    new = "Read\r\nCitation\n\nTotal\t35"
+    edits = {"replacements": [{"old": old, "new": new}]}
+    result = edited_output(source, "source." + kind, completed(json.dumps(edits)))
+    expected = "Read\nCitation\n\nTotal\t35"
+    assert office_paragraphs(result, "source." + kind, preserve_spacing=True) == [expected]
+    if kind == "docx":
+        paragraph = Document(io.BytesIO(result)).paragraphs[0]
+        assert paragraph.text == expected
+        assert len(paragraph._p.xpath(".//w:br")) == 3
+        assert len(paragraph._p.xpath(".//w:tab")) == 1
+        links = [(link.text, link.address) for link in paragraph.hyperlinks]
+    else:
+        paragraph = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
+        assert paragraph.text == expected.replace("\n", "\v")
+        assert len(paragraph._p.xpath("./a:br")) == 3
+        links = [(run.text, run.hyperlink.address) for run in paragraph.runs if run.hyperlink.address]
+    assert links == ([("Citation", url)] if linked else [])
+
+
 def test_insert_before_citation_uses_plain_run() -> None:
     """Inserting at the first linked character must not extend the link."""
     document = Document(io.BytesIO(linked_office("docx", "Citation", "https://example.com/source")))

@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Multiline exact edits — 20 December 2026
+
+- New line breaks in exact replacements use native Word and PowerPoint elements in ordinary runs. Word tabs use native tab elements. Added lines around an unambiguous unchanged citation stay outside the link.
+- Four new regressions failed before the fix and passed afterward. All 1,070 tests, three JavaScript checks and the 80-file preflight passed.
+- Two isolated edit missions with simulated authors and reviewers returned HTTP 200 downloads. Reopened text matched reviewer input after normalizing PowerPoint soft breaks. Both original citation targets and labels remained intact. Acceptance stayed `not_assessed`. Desktop rendering and changes to existing break positions remain unverified.
+
 ### Office reviewer text — 20 December 2026
 
 - New Office edit reviews retain Word tabs and line breaks and PowerPoint soft breaks in slides and speaker notes. Version 4 preserves these separators when validating downloads. Earlier reviews still verify against their original text. Author edit targets remain unchanged.
