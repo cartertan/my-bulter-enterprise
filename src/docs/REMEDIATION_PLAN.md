@@ -1,4 +1,9 @@
 ## Mission reliability and artifact delivery remediation
+### Adjacent citations — 20 December 2026
+
+- Exact Word and PowerPoint edits keep distinct destinations when inserting plain prose between touching citation labels with a unique ordered match. Adjacent PowerPoint runs sharing a relationship remain grouped.
+- All 16 new cases failed before the fix and passed afterward. Release checks passed with 1,063 tests, three JavaScript syntax checks and the source preflight.
+- Two isolated app missions with simulated author responses returned HTTP 200 downloads. Reopening both files confirmed the exact wording and both original URLs. Acceptance remained `not_assessed`. Desktop Office interaction and user acceptance remain unverified.
 
 ### Citations at paragraph boundaries — 20 December 2026
 

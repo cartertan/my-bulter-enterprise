@@ -286,10 +286,19 @@ def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False
     return paragraphs
 
 
+def _citation_group(node: ET._Element) -> ET._Element | str | None:
+    """Keep styled runs together while distinguishing adjacent link targets."""
+    wrapper = next(node.iterancestors("{*}hyperlink"), None)
+    if wrapper is not None:
+        return wrapper
+    link = node.getparent().find(".//{*}hlinkClick")
+    if link is None:
+        return None
+    return link.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id") or link
+
+
 def _linked_text(node: ET._Element) -> bool:
-    """Recognize Word hyperlink wrappers and PowerPoint run links."""
-    return (any(ET.QName(parent).localname == "hyperlink" for parent in node.iterancestors())
-            or node.getparent().find(".//{*}hlinkClick") is not None)
+    return _citation_group(node) is not None
 
 
 def _citation_positions(text: str, labels: list[str]) -> list[int] | None:
@@ -311,8 +320,9 @@ def _citation_positions(text: str, labels: list[str]) -> list[int] | None:
     return positions
 
 
-def _add_citation_edges(first_node: ET._Element, last_node: ET._Element, before: str, after: str) -> bool:
-    """Insert plain text outside the first and last citation wrappers."""
+def _add_citation_prose(first_node: ET._Element, last_node: ET._Element, before: str, after: str,
+                        gaps: list[tuple[ET._Element, str]]) -> bool:
+    """Insert plain text around and between citation wrappers."""
     # Do not split a renamed label such as "References" after "Reference".
     if (before and before[-1].isalnum()) or (after and after[0].isalnum()):
         return False
@@ -323,7 +333,14 @@ def _add_citation_edges(first_node: ET._Element, last_node: ET._Element, before:
     first, last = (next(node.iterancestors(tag), None) for node in (first_node, last_node))
     if first is None or last is None or first.getparent() is not last.getparent():
         return False
-    for value, insert in ((before, first.addprevious), (after, last.addnext)):
+    # Validate all insertion points before changing the paragraph.
+    insertions = [(before, first.addprevious), (after, last.addnext)]
+    for node, value in gaps:
+        right = next(node.iterancestors(tag), None)
+        if right is None or right.getparent() is not first.getparent():
+            return False
+        insertions.append((value, right.addprevious))
+    for value, insert in insertions:
         if value:
             run = ET.Element(f"{{{ns}}}r")
             text = ET.SubElement(run, f"{{{ns}}}t")
@@ -335,8 +352,8 @@ def _add_citation_edges(first_node: ET._Element, last_node: ET._Element, before:
 
 def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
     """Keep unchanged citation labels in order when surrounding prose changes."""
-    groups = [(linked, list(group)) for linked, group in groupby(
-        (node for node in nodes if node.text), key=_linked_text)]
+    groups = [(key is not None, list(group)) for key, group in groupby(
+        (node for node in nodes if node.text), key=_citation_group)]
     linked_runs = [runs for linked, runs in groups if linked]
     if not linked_runs:
         _edit_run_span(nodes, old, new)
@@ -351,11 +368,12 @@ def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
     # A citation at a paragraph boundary has no plain run for added prose.
     before = new[:positions[0]] if groups[0][0] else ""
     after = new[positions[-1] + len(labels[-1]):] if groups[-1][0] else ""
-    if len(groups) == 2 and not (before or after):
+    if len(groups) == 2 and len(linked_runs) == 1 and not (before or after):
         _edit_run_span(nodes, old, new)
         return
     anchors = iter(zip(labels, positions))
     edits = []
+    gaps = []
     cursor = 0
     plain = []
     for linked, runs in groups:
@@ -365,13 +383,15 @@ def _edit_paragraph_runs(nodes: list[ET._Element], old: str, new: str) -> None:
         label, position = next(anchors)
         if plain:
             edits.append((plain, new[cursor:position]))
+        elif cursor and position > cursor:
+            gaps.append((runs[0], new[cursor:position]))
         cursor = position + len(label)
         plain = []
     if plain:
         edits.append((plain, new[cursor:]))
-    if before or after:
-        if any(char in new for char in "\r\n\t") or not _add_citation_edges(
-                linked_runs[0][0], linked_runs[-1][-1], before, after):
+    if before or after or gaps:
+        if any(char in new for char in "\r\n\t") or not _add_citation_prose(
+                linked_runs[0][0], linked_runs[-1][-1], before, after, gaps):
             _edit_run_span(nodes, old, new)
             return
     for runs, replacement in edits:

@@ -433,7 +433,9 @@ def test_exact_edit_preserves_adjacent_citation_and_style(kind: str, new: str) -
 @pytest.mark.parametrize("kind", ["docx", "pptx"])
 @pytest.mark.parametrize("second_label", ["Source B", "Source A"])
 @pytest.mark.parametrize("prefix,suffix", [("Read ", " now."), ("", ""), ("Read ", ""), ("", " now.")])
-def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str, prefix: str, suffix: str) -> None:
+@pytest.mark.parametrize("separator", [" and ", ""])
+def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str, prefix: str, suffix: str,
+                                                 separator: str) -> None:
     """Rewriting surrounding prose leaves both original labels and destinations intact."""
     targets = ["https://example.com/first", "https://example.com/second"]
     document = (Document if kind == "docx" else Presentation)(
@@ -446,7 +448,8 @@ def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str, 
         first = paragraph.hyperlinks[0]._hyperlink
         if prefix:
             first.addprevious(paragraph.add_run(prefix)._r)
-        paragraph.add_run(" and ")
+        if separator:
+            paragraph.add_run(separator)
         second = deepcopy(first)
         second.set(qn("r:id"), document.part.relate_to(targets[1], RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
         second.find(".//" + qn("w:t")).text = second_label
@@ -457,7 +460,8 @@ def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str, 
             lead = paragraph.add_run()
             lead.text = prefix
             paragraph.runs[0]._r.addprevious(lead._r)
-        paragraph.add_run().text = " and "
+        if separator:
+            paragraph.add_run().text = separator
         second = paragraph.add_run()
         second.text = second_label
         second.hyperlink.address = targets[1]
@@ -466,7 +470,7 @@ def test_edit_both_sides_keeps_interior_citations(kind: str, second_label: str, 
     buffer = io.BytesIO()
     document.save(buffer)
     new = f"Compare Source A with {second_label} tomorrow."
-    edits = {"replacements": [{"old": f"{prefix}Source A and {second_label}{suffix}", "new": new}]}
+    edits = {"replacements": [{"old": f"{prefix}Source A{separator}{second_label}{suffix}", "new": new}]}
     result = edited_output(buffer.getvalue(), "source." + kind, completed(json.dumps(edits)))
     if kind == "docx":
         exported = Document(io.BytesIO(result)).paragraphs[0]
