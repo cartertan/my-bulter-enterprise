@@ -118,15 +118,21 @@ def parse(data: bytes, filename: str) -> dict:
     return {"kind": "document", "text": text}
 
 
-def _paragraph_runs(root: ET._Element, ns: str, *, placeholders: bool = False) -> Iterator[list[ET._Element]]:
+def _paragraph_runs(root: ET._Element, ns: str, *, placeholders: bool = False,
+                    preserve_spacing: bool = False) -> Iterator[list[ET._Element]]:
     """Visit each text node once, splitting at nested text box paragraphs."""
     paragraph, text = f"{{{ns}}}p", f"{{{ns}}}t"
     # Formatting runs may split a marker, but a visible break or tab ends it.
     # Keep paragraph grouping unchanged for exact edits and stored review hashes.
-    separators = tuple(f"{{{ns}}}{tag}" for tag in ("br", "cr", "tab")) if placeholders else ()
+    separators = tuple(f"{{{ns}}}{tag}" for tag in ("br", "cr", "tab")) if placeholders or preserve_spacing else ()
     depth = 0
     nodes = []
     for event, node in ET.iterwalk(root, events=("start", "end"), tag=(paragraph, text, *separators)):
+        if preserve_spacing and node.tag in separators:
+            # Word tab stops also use w:tab, but only run tabs are visible.
+            if depth and event == "start" and node.getparent().tag in (paragraph, f"{{{ns}}}r"):
+                nodes.append(node)
+            continue
         if node.tag == paragraph or node.tag in separators:
             # Neither side of a nested paragraph can share a marker with its content.
             if nodes:
@@ -275,8 +281,15 @@ def _ordered_slide_parts(data: bytes, include_notes: bool) -> list[str]:
     return names
 
 
+def _review_text(nodes: list[ET._Element], ns: str) -> str:
+    """Represent visible line breaks and tabs without changing editable targets."""
+    spacing = {f"{{{ns}}}br": "\n", f"{{{ns}}}cr": "\n", f"{{{ns}}}tab": "\t"}
+    return "".join(spacing.get(node.tag, node.text or "") for node in nodes)
+
+
 def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False,
-                      presentation_order: bool = False, legacy_word: bool = False) -> list[str]:
+                      presentation_order: bool = False, legacy_word: bool = False,
+                      preserve_spacing: bool = False) -> list[str]:
     """Extract editable text, optionally including speaker bodies for artifact review."""
     extract_text(data, filename)
     paragraphs = []
@@ -296,12 +309,12 @@ def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False
             if name == "word/document.xml" or (name.startswith("ppt/slides/slide") and name.endswith(".xml")):
                 root = ET.fromstring(source.read(name), parser=ET.XMLParser(resolve_entities=False, no_network=True))
                 ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" if name.startswith("word/") else "http://schemas.openxmlformats.org/drawingml/2006/main"
-                groups = _paragraph_runs(root, ns)
+                groups = _paragraph_runs(root, ns, preserve_spacing=preserve_spacing)
                 if legacy_word and name == "word/document.xml":
                     # Older reviews counted text box content in the anchor as well.
                     groups = (list(p.iter(f"{{{ns}}}t")) for p in root.iter(f"{{{ns}}}p"))
                 for nodes in groups:
-                    text = "".join(node.text or "" for node in nodes)
+                    text = _review_text(nodes, ns)
                     if text.strip():
                         paragraphs.append(text)
             elif include_notes and name.startswith("ppt/notesSlides/notesSlide") and name.endswith(".xml"):
@@ -312,8 +325,12 @@ def office_paragraphs(data: bytes, filename: str, *, include_notes: bool = False
                     # Only speaker bodies are substantive; skip slide numbers and master furniture.
                     if shape.find("p:nvSpPr/p:nvPr/p:ph[@type='body']", namespaces) is None:
                         continue
-                    for paragraph in shape.findall(".//a:p", namespaces):
-                        text = "".join(node.text or "" for node in paragraph.findall(".//a:t", namespaces))
+                    if preserve_spacing:
+                        groups = _paragraph_runs(shape, namespaces["a"], preserve_spacing=True)
+                    else:
+                        groups = (p.findall(".//a:t", namespaces) for p in shape.findall(".//a:p", namespaces))
+                    for nodes in groups:
+                        text = _review_text(nodes, namespaces["a"])
                         if text.strip():
                             paragraphs.append("Speaker notes: " + text)
     return paragraphs

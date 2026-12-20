@@ -885,6 +885,19 @@ def test_office_recovery_and_revision_preserve_artifact_lineage(tmp_path: Path, 
                 assert child['steps'][1]['review']['artifact_sha256'] == child['artifact_sha256']
 
 
+def test_review_keeps_word_breaks_and_tabs() -> None:
+    """A tab stop in paragraph properties is not visible text."""
+    from docx.shared import Inches
+    doc = Document()
+    paragraph = doc.add_paragraph("Amount\t100\nDue\tFriday")
+    paragraph.paragraph_format.tab_stops.add_tab_stop(Inches(2))
+    output = io.BytesIO()
+    doc.save(output)
+    data = output.getvalue()
+    assert office_paragraphs(data, "terms.docx") == ["Amount100DueFriday"]
+    assert office_paragraphs(data, "terms.docx", preserve_spacing=True) == ["Amount\t100\nDue\tFriday"]
+
+
 def test_powerpoint_edit_follows_slide_order_and_pairs_notes(tmp_path: Path, monkeypatch) -> None:
     """Archive entry order must not determine author or reviewer slide sequence."""
     from src.app import draft_hash
@@ -892,8 +905,8 @@ def test_powerpoint_edit_follows_slide_order_and_pairs_notes(tmp_path: Path, mon
     deck = Presentation()
     for label in ("First", "Second"):
         slide = deck.slides.add_slide(deck.slide_layouts[6])
-        slide.shapes.add_textbox(0, 0, 1000000, 1000000).text = label
-        slide.notes_slide.notes_text_frame.text = label + " note"
+        slide.shapes.add_textbox(0, 0, 1000000, 1000000).text = label if label == "First" else "Second\vline"
+        slide.notes_slide.notes_text_frame.text = label + "\vnote"
     source, shuffled = io.BytesIO(), io.BytesIO()
     deck.save(source)
     with zipfile.ZipFile(source) as original, zipfile.ZipFile(shuffled, "w") as output:
@@ -922,15 +935,21 @@ def test_powerpoint_edit_follows_slide_order_and_pairs_notes(tmp_path: Path, mon
             "attachment_ids": [upload["id"]], "template_id": upload["id"], "attachment_mode": "edit",
             "review_criteria": ["Contains updated title"]}).raise_for_status()
         mission = wait_mission(client)
-        assert json.loads(calls[0][0]["files"][0]["text"])["editable_paragraphs"] == ["First", "Second"]
+        assert json.loads(calls[0][0]["files"][0]["text"])["editable_paragraphs"] == ["First", "Secondline"]
         assert json.loads(calls[1][-1]["output"])["paragraphs"] == [
-            "Updated", "Speaker notes: First note", "Second", "Speaker notes: Second note"]
+            "Updated", "Speaker notes: First\nnote", "Second\nline", "Speaker notes: Second\nnote"]
         download = client.get(f"/api/missions/{mission['id']}/export/pptx?use_template=true")
         assert download.status_code == 200
         # Files reviewed under the earlier archive-order contract still verify as originally seen.
         from src.app import verified_office_bytes
         artifact = app.state.store.get("artifact", mission["artifact_id"])
-        assert artifact["review_projection_version"] == 3
+        assert artifact["review_projection_version"] == 4
+        previous = json.dumps({"artifact_sha256": artifact["sha256"],
+                               "paragraphs": ["Updated", "Speaker notes: Firstnote", "Secondline", "Speaker notes: Secondnote"]})
+        assert verified_office_bytes(mission, {**artifact, "review_projection_version": 3,
+                                               "review_text": previous}) == download.content
+        with pytest.raises(ValueError, match="reviewed text"):
+            verified_office_bytes(mission, {**artifact, "review_text": previous})
         legacy = json.dumps({"artifact_sha256": artifact["sha256"],
                              "paragraphs": office_paragraphs(download.content, "deck.pptx", include_notes=True)})
         assert legacy != artifact["review_text"]

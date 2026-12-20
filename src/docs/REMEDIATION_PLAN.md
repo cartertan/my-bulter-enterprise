@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Office reviewer text — 20 December 2026
+
+- New Office edit reviews retain Word tabs and line breaks and PowerPoint soft breaks in slides and speaker notes. Version 4 preserves these separators when validating downloads. Earlier reviews still verify against their original text. Author edit targets remain unchanged.
+- Word and PowerPoint regressions failed before the fix. Release checks passed with 1,066 tests, three JavaScript checks and the 80-file preflight.
+- In an isolated two-agent Word mission with simulated responses, the reviewer received the exact paragraphs reopened from the HTTP 200 download, including tab-separated amounts. Acceptance remained `not_assessed`. Live review quality and desktop rendering remain unverified.
+
 ### PowerPoint placeholder line breaks — 20 December 2026
 
 - Multiline requests and responses in ordinary PowerPoint template runs now use native soft breaks. Blank lines and run styling survive export. A shared limit bounds the extra formatting copied across slides.

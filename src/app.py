@@ -1620,8 +1620,8 @@ def verified_office_bytes(mission: dict, artifact: dict | None) -> bytes:
         raise ValueError("Artifact integrity check failed. Do not use this output.")
     version = artifact.get("review_projection_version")
     paragraphs = office_paragraphs(data, "artifact." + artifact["format"],
-                                   include_notes=version in (2, 3), presentation_order=version == 3,
-                                   legacy_word=version != 3)
+                                   include_notes=version in (2, 3, 4), presentation_order=version in (3, 4),
+                                   legacy_word=version not in (3, 4), preserve_spacing=version == 4)
     projection = json.dumps({"artifact_sha256": digest, "paragraphs": paragraphs}, ensure_ascii=False)
     if projection != artifact.get("review_text"):
         raise ValueError("The reviewed text does not match the retained Office file.")
@@ -2534,10 +2534,10 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                             else:
                                 filename = template["filename"]
                                 source_revision = mission["source_revisions"]["attachment"][template["id"]]
-                            # Version 3 follows slide order and isolates nested Word text boxes.
+                            # Version 4 also preserves visible separators in reviewed Office edits.
                             ordered = office_edit
                             paragraphs = office_paragraphs(artifact_bytes, filename, include_notes=True,
-                                                           presentation_order=ordered)
+                                                           presentation_order=ordered, preserve_spacing=ordered)
                             artifact_hash = hashlib.sha256(artifact_bytes).hexdigest()
                             handoff_output = json.dumps({"artifact_sha256": artifact_hash, "paragraphs": paragraphs}, ensure_ascii=False)
                             if bounded_output(handoff_output, mission["handoff_budgets"][0])[1]:
@@ -2548,7 +2548,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                             raise ProviderError(str(exc)) from exc
                         artifact = {"id": str(uuid4()), "mission_id": mission["id"], "sha256": artifact_hash,
                                     "format": Path(filename).suffix.lower()[1:],
-                                    "source_revision": source_revision, "review_projection_version": 3 if ordered else 2,
+                                    "source_revision": source_revision, "review_projection_version": 4 if ordered else 2,
                                     "raw": base64.b64encode(artifact_bytes).decode(), "review_text": handoff_output}
                         if mission.get("compose_presentation"):
                             artifact["image_assets"] = [{"attachment_id": identifier, "filename": image_assets[identifier]["filename"],
