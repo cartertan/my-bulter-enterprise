@@ -2095,6 +2095,43 @@ def test_selected_memory_is_revalidated_between_model_calls(tmp_path: Path, requ
         assert mission['acceptance_status'] == 'not_assessed'
 
 
+@pytest.mark.parametrize("required", [False, True])
+def test_reviewer_sharing_revoked_during_author_call(tmp_path: Path, required: bool) -> None:
+    """Revoking shared memory in settings must take effect before the next handoff."""
+    import asyncio
+    from threading import Event
+
+    app = create_app(tmp_path / "sharing.sqlite3", vault=tmp_path / "empty")
+    started, resume = Event(), Event()
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        calls.append(messages[0]["content"])
+        started.set()
+        assert await asyncio.to_thread(resume.wait, 5)
+        yield "Synthetic draft"
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name, shared=True) for name in ("Author", "Reviewer")]
+        note = client.post("/api/memories", json={"title": "Preference", "category": "preference",
+                                                  "content": "SHARED_STYLE"}).json()
+        client.post("/api/missions", json={"prompt": "Write a brief",
+            "bulter_ids": [bot["id"] for bot in bots],
+            "required_memory_ids": [note["id"]] if required else []}).raise_for_status()
+        try:
+            assert started.wait(5)
+            client.put("/api/bulters/" + bots[1]["id"], json={"name": "Reviewer", "role": "Reviewer",
+                "provider": "ollama", "model": "test-model", "shared_memory": False}).raise_for_status()
+        finally:
+            resume.set()
+        mission = wait_mission(client)
+        assert len(calls) == 1 and "SHARED_STYLE" in calls[0]
+        assert mission["status"] == "failed" and "permission was revoked" in mission["error"]
+        assert mission["steps"][0]["status"] == "completed"
+        assert mission["acceptance_status"] == "not_assessed"
+
+
 def test_artifact_source_context_excludes_design_and_binary_data() -> None:
     """Keep selected source text verbatim and source boundaries visible to reviewers."""
     from src.app import artifact_source_texts

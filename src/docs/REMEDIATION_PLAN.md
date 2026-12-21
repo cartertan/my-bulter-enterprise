@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Shared memory changes during a mission — 21 December 2026
+
+- For #5, the app now checks the receiving Bulter’s current permissions before sending selected notes. Revoking shared access stops the next affected call and preserves the completed draft. Granting access does not add notes to an active mission.
+- Both automatic and required-note tests reproduced the unwanted second call before the fix. All 1,085 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- Separate isolated API checks with simulated models confirmed that a new grant left only the originally eligible private preference available and revocation stopped the second call. Previously transmitted text cannot be recalled. User acceptance remains open.
+
 ### Retaining the last partial response — 21 December 2026
 
 - For #2, the Ollama, LM Studio and OpenRouter adapters now keep visible text when the final event also reports a length limit. The mission still records partial output and requires explicit consent for handoff.

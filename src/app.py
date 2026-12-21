@@ -2413,11 +2413,15 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     notes = select_memory(
                         memories, bot, cloud, prompt, handoffs, mission.get("required_memory_ids"),
                         ranking_text="\n".join([mission["prompt"], scope, *criteria]), system_suffix=guidance)
-                    # The mission snapshot is stable, but permission or content may change between calls.
-                    permitted = {note["id"]: revision_hash(note)
-                                 for note in eligible_memory(store.all("memory"), bot, cloud)}
-                    if any(permitted.get(note["id"]) != revision_hash(note) for note in notes):
-                        raise ProviderError("Selected memory changed or permission was revoked before generation. Start a new mission after reviewing the notes.")
+                    if notes:
+                        # Selection uses the original team. Live permissions can narrow that selection only.
+                        current_bot = store.get("bulter", bot["id"])
+                        permitted = {}
+                        if current_bot and not current_bot.get("removed_at"):
+                            permitted = {note["id"]: revision_hash(note)
+                                         for note in eligible_memory(store.all("memory"), current_bot, cloud)}
+                        if any(permitted.get(note["id"]) != revision_hash(note) for note in notes):
+                            raise ProviderError("Selected memory changed or permission was revoked before generation. Start a new mission after reviewing the notes.")
                     step = {"bulter_id": bot["id"], "name": bot["name"], "provider": bot["provider"],
                             "model": bot["model"], "output": "", "status": "running",
                             "handoff_budget": budget}
