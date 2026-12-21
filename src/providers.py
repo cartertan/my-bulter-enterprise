@@ -28,6 +28,11 @@ class ProviderError(Exception):
 class OutputLimitError(ProviderError):
     """Explicit length exhaustion; eligible for an opted-in partial handoff."""
 
+    def __init__(self, message: str, *, final_text: str = "") -> None:
+        # Only the safe diagnostic belongs in exception messages.
+        super().__init__(message)
+        self.final_text = final_text if isinstance(final_text, str) else ""
+
 
 def is_cloud(provider: str) -> bool:
     """Return whether a provider sends data outside this Mac."""
@@ -119,7 +124,8 @@ def parse_event(provider: str, event: dict) -> tuple[str, bool]:
         raise ProviderError("The provider rejected or interrupted this request. Check the model and account.")
     if provider == "ollama":
         if event.get("done") and event.get("done_reason") == "length":
-            raise OutputLimitError("The output limit was reached; partial output has been kept.")
+            raise OutputLimitError("The output limit was reached; partial output has been kept.",
+                                   final_text=(event.get("message") or {}).get("content", ""))
         return event.get("message", {}).get("content", ""), bool(event.get("done"))
     if provider == "openai":
         if event.get("type") == "response.incomplete":
@@ -138,7 +144,8 @@ def parse_event(provider: str, event: dict) -> tuple[str, bool]:
     if not choices:
         return "", False
     if choices[0].get("finish_reason") == "length":
-        raise OutputLimitError("The output limit was reached; partial output has been kept.")
+        raise OutputLimitError("The output limit was reached; partial output has been kept.",
+                               final_text=(choices[0].get("delta") or {}).get("content", ""))
     return choices[0].get("delta", {}).get("content") or "", choices[0].get("finish_reason") == "stop"
 
 
@@ -161,7 +168,13 @@ async def generate(provider: str, model: str, system: str, messages: list[dict],
                     if line == "[DONE]":
                         break
                     event = json.loads(line)
-                    chunk, done = parse_event(provider, event)
+                    try:
+                        chunk, done = parse_event(provider, event)
+                    except OutputLimitError as exc:
+                        # Pass the last visible delta through normal mission limits before signalling exhaustion.
+                        if exc.final_text:
+                            yield exc.final_text
+                        raise
                     completed = completed or done
                     if chunk:
                         yield chunk

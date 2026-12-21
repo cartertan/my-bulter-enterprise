@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Retaining the last partial response — 21 December 2026
+
+- For #2, the Ollama, LM Studio and OpenRouter adapters now keep visible text when the final event also reports a length limit. The mission still records partial output and requires explicit consent for handoff.
+- Five synthetic regressions failed before the fix and passed afterward. Release checks passed with 1,083 tests, three JavaScript checks and the 80-file preflight.
+- An isolated app restart test with simulated provider responses verified both chunks survived, hidden reasoning stayed out of the handoff, and both Office exports remained blocked. Acceptance stayed unassessed. Live provider emission of this particular event shape remains unverified.
+
 ### Office edit targets — 20 December 2026
 
 - Authors now receive native line breaks and tabs in editable text. New missions distinguish paragraphs that previously looked identical after separators were removed. Older missions keep their original matching rules.

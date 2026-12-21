@@ -14,7 +14,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from src.app import build_context, create_app, eligible_memory
-from src.providers import ProviderError, parse_event, request_spec, generate
+from src.providers import OutputLimitError, ProviderError, parse_event, request_spec, generate
 
 
 @pytest.fixture
@@ -250,6 +250,55 @@ def test_transport_completion(payload: str, error: str | None) -> None:
                 asyncio.run(collect())
         else:
             assert asyncio.run(collect()) == "Hello"
+
+
+@pytest.mark.parametrize("provider,payload", [
+    ("ollama", '{"done":true,"done_reason":"length","message":{"content":"Last","thinking":"private"}}'),
+    ("lmstudio", 'data: {"choices":[{"finish_reason":"length","delta":{"content":"Last","reasoning":"private"}}]}'),
+    ("openrouter", 'data: {"choices":[{"finish_reason":"length","delta":{"content":"Last"}}]}'),
+])
+def test_length_event_retains_visible_text_only(provider: str, payload: str) -> None:
+    """A final text delta and an output limit can arrive in one event."""
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=payload + "\n"))
+    chunks = []
+
+    async def collect() -> None:
+        async for chunk in generate(provider, "test-model", "Write", [], api_key="synthetic"):
+            chunks.append(chunk)
+
+    with patch("src.providers.httpx.AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs)):
+        with pytest.raises(OutputLimitError, match="output limit") as error:
+            asyncio.run(collect())
+    assert chunks == ["Last"]
+    assert "Last" not in str(error.value)
+
+
+@pytest.mark.parametrize("opt_in", [False, True])
+def test_only_text_in_length_event(client: TestClient, opt_in: bool) -> None:
+    """Keep partial text even when the first event is also the last."""
+    real_client = httpx.AsyncClient
+    requests = []
+
+    def respond(request):
+        requests.append(request.content)
+        if len(requests) == 1:
+            return httpx.Response(200, json={"done": True, "done_reason": "length",
+                                            "message": {"content": "Retained draft", "thinking": "SecretThought"}})
+        return httpx.Response(200, json={"done": True, "message": {"content": "Incomplete"}})
+
+    transport = httpx.MockTransport(respond)
+    bots = [add_bot(client, name)["id"] for name in ("Writer", "Reviewer")]
+    with patch("src.providers.httpx.AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs)):
+        client.post("/api/missions", json={"prompt": "Draft", "bulter_ids": bots,
+                                           "review_partial_output": opt_in}).raise_for_status()
+        mission = wait_mission(client)
+    assert mission["steps"][0]["output"] == "Retained draft"
+    assert mission["steps"][0]["status"] == "partial"
+    assert mission["status"] == ("completed_with_issues" if opt_in else "failed")
+    assert len(requests) == (2 if opt_in else 1)
+    if opt_in:
+        assert b"Retained draft" in requests[1] and b"SecretThought" not in requests[1]
 
 
 def test_local_review_schema_transport_does_not_change_other_calls() -> None:
