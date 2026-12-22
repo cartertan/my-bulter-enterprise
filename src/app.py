@@ -2413,14 +2413,22 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     notes = select_memory(
                         memories, bot, cloud, prompt, handoffs, mission.get("required_memory_ids"),
                         ranking_text="\n".join([mission["prompt"], scope, *criteria]), system_suffix=guidance)
-                    if notes:
-                        # Selection uses the original team. Live permissions can narrow that selection only.
-                        current_bot = store.get("bulter", bot["id"])
+                    # A draft can reflect a note that the next agent never selects.
+                    # Check each contributing agent's permissions within this section only.
+                    prior = mission["steps"][work_index - bot_index:work_index]
+                    selection = memory_selection_record(notes, len(eligible_memory(memories, bot, cloud)),
+                                                        bool(mission.get("required_memory_ids")))
+                    for contributor in [*prior, {"bulter_id": bot["id"], **selection}]:
+                        revisions = contributor.get("memory_revisions", {})
+                        if not revisions:
+                            continue
+                        current_bot = store.get("bulter", contributor["bulter_id"])
                         permitted = {}
                         if current_bot and not current_bot.get("removed_at"):
+                            selected = [store.get("memory", key) for key in revisions]
                             permitted = {note["id"]: revision_hash(note)
-                                         for note in eligible_memory(store.all("memory"), current_bot, cloud)}
-                        if any(permitted.get(note["id"]) != revision_hash(note) for note in notes):
+                                         for note in eligible_memory([m for m in selected if m], current_bot, cloud)}
+                        if permitted != revisions:
                             raise ProviderError("Selected memory changed or permission was revoked before generation. Start a new mission after reviewing the notes.")
                     step = {"bulter_id": bot["id"], "name": bot["name"], "provider": bot["provider"],
                             "model": bot["model"], "output": "", "status": "running",
@@ -2430,8 +2438,7 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                     step.update(section_id=f"section-{section_index + 1}", section_scope=scope,
                                 draft_revision=mission.get("resume_attempt", 0) + 1,
                                 source_revision=revision_hash(mission["source_revisions"]), review_state="not_assessed")
-                    step.update(memory_selection_record(notes, len(eligible_memory(memories, bot, cloud)),
-                                                        bool(mission.get("required_memory_ids"))))
+                    step.update(selection)
                     mission["steps"].append(step)
                     store.put("mission", mission)
                     system, messages = build_context(bot, notes, prompt, handoffs, system_suffix=guidance)

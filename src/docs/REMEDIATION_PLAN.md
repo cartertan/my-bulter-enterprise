@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Author preferences during handoff — 22 December 2026
+
+- For #5 and #3, each handoff checks the notes used by earlier agents in the same section, even when the receiving agent selects no notes. Editing or disabling an author-only preference stops the next call and preserves completed steps.
+- Two regressions failed before the fix. Both passed afterward alongside an unchanged-note control. All 1,088 tests, three JavaScript checks and the 80-file preflight passed.
+- A separate isolated three-agent API check disabled the author’s note during the second simulated call. The third call was blocked, the first two steps remained complete and resume returned HTTP 409. Previously sent text cannot be recalled. Acceptance remains unassessed.
+
 ### Shared memory changes during a mission — 21 December 2026
 
 - For #5, the app now checks the receiving Bulter’s current permissions before sending selected notes. Revoking shared access stops the next affected call and preserves the completed draft. Granting access does not add notes to an active mission.

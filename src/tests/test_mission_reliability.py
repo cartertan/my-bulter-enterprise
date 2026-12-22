@@ -2132,6 +2132,38 @@ def test_reviewer_sharing_revoked_during_author_call(tmp_path: Path, required: b
         assert mission["acceptance_status"] == "not_assessed"
 
 
+@pytest.mark.parametrize("change", ["disabled", "edited", "unchanged"])
+def test_author_only_note_rechecked_before_draft_handoff(tmp_path: Path, change: str) -> None:
+    """The next agent may receive derived text without selecting the author's note."""
+    app = create_app(tmp_path / "handoff.sqlite3", vault=tmp_path / "empty")
+    calls = []
+    with TestClient(app) as client:
+        client.headers["x-bulter-token"] = app.state.csrf
+        team = [add_bot(client, name)["id"] for name in ("Author", "Reader")]
+        note = client.post("/api/memories", json={"title": "Tone", "content": "STYLE_MARKER",
+            "category": "preference", "owner_id": team[0]}).json()
+
+        async def stream(provider, model, system, messages, **kwargs):
+            calls.append(messages[0]["content"])
+            if len(calls) == 1 and change != "unchanged":
+                update = {"active": False} if change == "disabled" else {"content": "New preference"}
+                app.state.store.put("memory", {**note, **update})
+            yield "Draft using the original preference"
+
+        with patch("src.app.generate", stream):
+            client.post("/api/missions", json={"prompt": "Draft a summary", "bulter_ids": team}).raise_for_status()
+            mission = wait_mission(client)
+        assert "STYLE_MARKER" in calls[0]
+        assert mission["steps"][0]["status"] == "completed"
+        if change == "unchanged":
+            assert mission["status"] == "completed" and len(calls) == 2
+            assert "STYLE_MARKER" not in calls[1]
+        else:
+            assert len(calls) == 1
+            assert mission["status"] == "failed" and "permission was revoked" in mission["error"]
+            assert mission["acceptance_status"] == "not_assessed"
+
+
 def test_artifact_source_context_excludes_design_and_binary_data() -> None:
     """Keep selected source text verbatim and source boundaries visible to reviewers."""
     from src.app import artifact_source_texts
