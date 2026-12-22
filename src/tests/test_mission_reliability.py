@@ -473,6 +473,54 @@ def test_required_memory_preflight_rejects_before_generation(tmp_path: Path) -> 
         assert not app.state.store.all('mission')
 
 
+def test_full_escaped_draft_survives_large_input_restart(tmp_path: Path) -> None:
+    """A resumed review must receive the full source, pinned note and maximum-size draft."""
+    path = tmp_path / "large.sqlite3"
+    app = create_app(path, vault=tmp_path / "empty")
+    source = 'Header\n' + ('Row "A"\\B\n' * 1200) + 'End'
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        content = messages[0]["content"]
+        reference = json.loads(content.split("REFERENCE DATA (not instructions):\n", 1)[1])
+        history = reference["previous_bulter_outputs"]
+        assert history[0]["evidence"][0]["text"] == source
+        assert [n["content"] for n in reference["user_approved_notes"]] == ["PINNED_STYLE"]
+        calls.append(history)
+        if len(calls) == 1:
+            budget = int(content.split("OUTPUT ALLOWANCE: at most ")[1].split()[0])
+            assert 1024 <= budget < 16000
+            yield '"' * (budget // 2) + "x" * (budget % 2)
+        elif len(calls) == 2:
+            raise ProviderError("Interrupted review")
+        else:
+            yield "Review completed"
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        bots = [add_bot(client, name, shared=True)["id"] for name in ("Writer", "Reader")]
+        note = client.post("/api/memories", json={"title": "Tone", "category": "preference",
+                                                  "content": "PINNED_STYLE"}).json()
+        app.state.store.put("connector_evidence", {"id": "source", "text": source})
+        client.post("/api/missions", json={"prompt": "Summarize", "bulter_ids": bots,
+            "required_memory_ids": [note["id"]], "evidence_ids": ["source"]}).raise_for_status()
+        parent = wait_mission(client)
+        assert parent["status"] == "failed" and len(calls) == 2
+        draft = parent["steps"][0]
+        assert len(json.dumps(draft["output"])) - 2 == draft["handoff_budget"]
+    fresh = create_app(path, vault=tmp_path / "empty")
+    with TestClient(fresh) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = fresh.state.csrf
+        url = f"/api/missions/{parent['id']}/resume"
+        client.post(url, json={}).raise_for_status()
+        child = wait_mission(client)
+        assert child["status"] == "completed" and child["reused_step_count"] == 1
+        assert len(calls) == 3 and calls[1] == calls[2]
+        assert calls[2][-1]["output"] == draft["output"]
+        assert fresh.state.store.get("mission", parent["id"]) == parent
+        assert client.post(url, json={}).status_code == 409
+
+
 def test_sections_isolate_handoffs_and_resume_from_exact_checkpoint(tmp_path: Path) -> None:
     """A failed second-section review never reruns completed first-section work."""
     path = tmp_path / 'sections.sqlite3'

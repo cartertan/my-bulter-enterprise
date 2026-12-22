@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Large-input recovery validation — 22 December 2026
+
+- For #3, a new regression fills the entire JSON-escaped author allowance. After a simulated review failure and app restart, the reviewer receives the identical draft, full synthetic reference and pinned preference.
+- A separate isolated two-section run used local Ollama inference, a 15,792-character synthetic source and a required preference. The harness interrupted the fourth step before dispatch. After restarting the app against the same database, only the final review ran. The first three steps and parent history were unchanged. Duplicate resume returned HTTP 409.
+- All 1,089 tests, three JavaScript checks and the 80-file preflight passed. No production change was needed. Character limits do not guarantee model token capacity. Acceptance stayed unassessed.
+
 ### Author preferences during handoff — 22 December 2026
 
 - For #5 and #3, each handoff checks the notes used by earlier agents in the same section, even when the receiving agent selects no notes. Editing or disabling an author-only preference stops the next call and preserves completed steps.
