@@ -623,6 +623,38 @@ def test_visible_edit_targets_distinguish_flat_and_broken_lines(kind: str) -> No
         edited_output(buf.getvalue(), filename, legacy)
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx"])
+@pytest.mark.parametrize("new", ["Intro\nFirst\nSecond", "First Second", "First\nSecond\nThird", "First\tSecond"])
+def test_exact_edit_changes_existing_line_count(kind: str, new: str) -> None:
+    """Retained breaks must not duplicate a replacement's own separators."""
+    source = office(kind, "First\nSecond" if kind == "docx" else "First\vSecond")
+    mission = completed(json.dumps({"replacements": [{"old": "First\nSecond", "new": new}]}))
+    mission["office_edit_version"] = 2
+    result = edited_output(source, "source." + kind, mission)
+    assert office_paragraphs(result, "source." + kind, preserve_spacing=True) == [new]
+    if kind == "docx":
+        paragraph = Document(io.BytesIO(result)).paragraphs[0]
+    else:
+        paragraph = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0]
+    assert paragraph.text.replace("\v", "\n") == new
+
+
+@pytest.mark.parametrize("kind", ["PAGE", "COLUMN"])
+def test_exact_edit_keeps_structural_breaks(kind: str) -> None:
+    """A text-only replacement cannot discard pagination."""
+    from docx.enum.text import WD_BREAK
+    doc = Document()
+    run = doc.add_paragraph().add_run("First")
+    run.add_break(getattr(WD_BREAK, kind))
+    run.add_text("Second")
+    buf = io.BytesIO()
+    doc.save(buf)
+    mission = completed(json.dumps({"replacements": [{"old": "First\nSecond", "new": "First Second"}]}))
+    mission["office_edit_version"] = 2
+    with pytest.raises(ValueError, match="page or column"):
+        edited_output(buf.getvalue(), "source.docx", mission)
+
+
 def test_insert_before_citation_uses_plain_run() -> None:
     """Inserting at the first linked character must not extend the link."""
     document = Document(io.BytesIO(linked_office("docx", "Citation", "https://example.com/source")))

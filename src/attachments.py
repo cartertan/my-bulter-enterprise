@@ -478,7 +478,8 @@ def _edit_run_span(nodes: list[ET._Element], old: str, new: str) -> None:
         nodes[index].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
 
 
-def _edit_segments(nodes: list[ET._Element], ns: str, new: str) -> list[tuple[list[ET._Element], str]]:
+def _edit_segments(nodes: list[ET._Element], ns: str, new: str, *,
+                   explicit_spacing: bool) -> list[tuple[list[ET._Element], str]]:
     """Reuse native separators when the replacement follows the source layout."""
     text_tag = f"{{{ns}}}t"
     text_nodes = [node for node in nodes if node.tag == text_tag]
@@ -490,7 +491,13 @@ def _edit_segments(nodes: list[ET._Element], ns: str, new: str) -> list[tuple[li
     parts = re.split(pattern, new)
     separators = [node for node in nodes if node.tag != text_tag]
     if _review_text(separators, ns) != "".join("\t" if part == "\t" else "\n" for part in parts[1::2]):
-        # Keep the existing whole-paragraph behavior for flat replacements.
+        # Only newer missions supplied visible separators to the author. Rebuild
+        # ordinary breaks from that replacement instead of applying them twice.
+        if explicit_spacing:
+            if any(node.get(f"{{{ns}}}type") in {"page", "column"} for node in separators):
+                raise ValueError("Keep the existing page or column breaks when editing this paragraph.")
+            for node in separators:
+                node.getparent().remove(node)
         return [(text_nodes, new)]
 
     groups = [[]]
@@ -578,7 +585,8 @@ def edited_output(data: bytes, filename: str, mission: dict) -> bytes:
                     if old not in replacements or old == replacements[old]:
                         continue
                     changed = True
-                    for group, replacement in _edit_segments(nodes, ns, replacements[old]):
+                    segments = _edit_segments(nodes, ns, replacements[old], explicit_spacing=preserve_spacing)
+                    for group, replacement in segments:
                         original = [node.text for node in group]
                         value = "".join(text or "" for text in original)
                         if value == replacement:

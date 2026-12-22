@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Changes to existing Office line counts — 23 December 2026
+
+- Exact replacements in new Word and PowerPoint missions now rebuild ordinary separators when the requested sequence changes. This prevents duplicate blank lines. Edits that would discard Word page or column breaks are rejected. Older missions retain their original matching rules.
+- Ten new tests failed before the fix and passed afterward. Release checks passed with 1,099 tests, three JavaScript checks and the 80-file preflight.
+- Two isolated missions with simulated authors and reviewers inserted a line after a citation. Both HTTP 200 downloads matched the reviewed hashes. Reopening verified the intended three lines, linked label and original HTTPS destination. Desktop layout and live model behavior remain unverified. Acceptance remained unassessed.
+
 ### Large-input recovery validation — 22 December 2026
 
 - For #3, a new regression fills the entire JSON-escaped author allowance. After a simulated review failure and app restart, the reviewer receives the identical draft, full synthetic reference and pinned preference.
