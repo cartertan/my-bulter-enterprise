@@ -1,5 +1,21 @@
 ## Mission reliability and artifact delivery remediation
 
+### Daily-use review — 24 December 2026
+
+The five active issues are ready for one acceptance review on draft PR #10. The checks below used synthetic data. Issues #4 and #8 remain deferred. Issue #9 tracks progress.
+
+| Issue | Verified behavior | What to check during acceptance |
+| --- | --- | --- |
+| #2 Output recovery | Local output exhaustion retained the partial draft. Only explicit opt-in allowed handoff. Completed Office export stayed blocked. | Confirm the incomplete status is clear before continuing. |
+| #3 Large inputs | A two-section local run resumed only the unfinished review after restart. Duplicate resume was rejected. | Check section coverage and exact quotations against a representative source. |
+| #5 Preferences | Oversized selections stopped before inference. A smaller selection retained its revision and excluded demo material. Revocation blocked affected handoffs. | Check the selected notes and how the result applies them. |
+| #6 Office edits | Local author and reviewer runs produced downloadable Word and PowerPoint edits. | Open a typical edited file in Office and inspect the changes and layout. |
+| #7 Citations | Both formats retained the original clickable label and HTTPS destination. | Check citation placement and destination in the same edited file. |
+
+On revision f3487a0, a separate headless Chrome check used deterministic author and reviewer responses. After restarting the isolated app, the browser opened each mission from history and downloaded its reviewed template. Both saved files matched the recorded SHA-256 values. Reopening each file verified the revised text, line break, citation label and destination. This covered ordinary two-line edits. Complex layouts and factual accuracy still require inspection.
+
+The release check passed 1,100 tests, three JavaScript syntax checks and the 80-file source preflight. One Starlette test-client deprecation warning remains. No user acceptance, merge or release is recorded by these checks.
+
 ### Oversized required notes — 23 December 2026
 
 - For #3 and #5, the previous error advised deactivating notes, which can revoke access across missions. The updated guidance explains how to reduce the current selection without changing saved permissions.
