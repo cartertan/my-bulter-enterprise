@@ -1428,7 +1428,9 @@ def build_context(bot: dict, memories: list[dict], prompt: str, handoffs: list[d
     system += system_suffix
     # Reject rather than silently trim memory, history or the user's request.
     if len(system) + len(content) > 24000:
-        raise ProviderError("Context is too large. Shorten the task, deactivate notes, or use fewer Bulters.")
+        # Required selections belong to this mission. Disabling a saved note would revoke it.
+        hint = " Choose fewer entries under Required notes for this mission." if memories else ""
+        raise ProviderError("Context is too large. Shorten the brief or split the source material." + hint)
     return system, [{"role": "user", "content": content}]
 
 

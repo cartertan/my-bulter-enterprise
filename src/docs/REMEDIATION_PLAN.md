@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Oversized required notes — 23 December 2026
+
+- For #3 and #5, the previous error advised deactivating notes, which can revoke access across missions. The updated guidance explains how to reduce the current selection without changing saved permissions.
+- A new two-agent regression failed on the previous message. It verifies that an oversized selection starts no calls and creates no mission. Retrying with two notes preserves their order and revisions for both agents. All 1,100 tests, three JavaScript checks and the 80-file preflight passed.
+- A separate isolated app check rejected nine synthetic selections before inference. A retry with one preference completed using local Ollama. The output followed the selected instruction and excluded the demo marker. All ten notes stayed active and the recorded revision matched. Acceptance remained unassessed.
+- Remaining validation for the active scope is a final browser check of the reviewed Office download path and consolidated evidence review. Issues #4 and #8 remain deferred.
+
 ### Local two-agent Office validation — 23 December 2026
 
 - For #6 and #7, corrected contradictory instructions in the [attachment guide](MISSION_ATTACHMENTS.md) for team size, review, placeholders and HTTPS citations. Existing two-agent regression cases now reopen the reviewed downloads, inspect the clickable label and destination, and compare every unrelated package part.

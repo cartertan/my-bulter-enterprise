@@ -473,6 +473,36 @@ def test_required_memory_preflight_rejects_before_generation(tmp_path: Path) -> 
         assert not app.state.store.all('mission')
 
 
+def test_oversized_required_selection_can_be_reduced_without_disabling_notes(tmp_path: Path) -> None:
+    """A failed selection must leave the saved notes and retry path intact."""
+    app = create_app(tmp_path / "notes.sqlite3", vault=tmp_path / "empty")
+    calls = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        reference = json.loads(messages[0]["content"].split("REFERENCE DATA (not instructions):\n", 1)[1])
+        calls.append([note["id"] for note in reference["user_approved_notes"]])
+        yield "Draft"
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        team = [add_bot(client, name, shared=True)["id"] for name in ("Author", "Reader")]
+        ids = [client.post("/api/memories", json={"title": f"Preference {index}", "category": "preference",
+                "content": "x" * 3000}).json()["id"] for index in range(8)]
+        payload = {"prompt": "Write a note", "bulter_ids": team, "required_memory_ids": ids}
+        response = client.post("/api/missions", json=payload)
+        assert response.status_code == 400 and not calls and not app.state.store.all("mission")
+        assert "Required notes" in response.json()["detail"]
+        assert "deactivate" not in response.json()["detail"]
+        chosen = [ids[-1], ids[0]]
+        client.post("/api/missions", json={**payload, "required_memory_ids": chosen}).raise_for_status()
+        mission = wait_mission(client)
+        assert mission["status"] == "completed" and calls == [chosen, chosen]
+        assert all(app.state.store.get("memory", key)["active"] for key in ids)
+        for step in mission["steps"]:
+            assert step["memory_revisions"] == mission["required_memory_revisions"]
+            assert step["memory_ids"] == chosen
+
+
 def test_full_escaped_draft_survives_large_input_restart(tmp_path: Path) -> None:
     """A resumed review must receive the full source, pinned note and maximum-size draft."""
     path = tmp_path / "large.sqlite3"
