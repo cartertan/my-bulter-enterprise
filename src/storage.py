@@ -33,6 +33,11 @@ class Store:
         finally:
             db.close()
 
+    def count(self, kind: str) -> int:
+        """Count matching records without reading or decoding their JSON bodies."""
+        with self.connect() as db:
+            return db.execute("SELECT COUNT(*) FROM records WHERE kind=?", (kind,)).fetchone()[0]
+
     def all(self, kind: str) -> list[dict]:
         """Return all records of the requested kind in insertion order."""
         with self.connect() as db:
