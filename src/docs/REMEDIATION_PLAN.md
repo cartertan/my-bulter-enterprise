@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Local two-agent Office validation — 23 December 2026
+
+- For #6 and #7, corrected contradictory instructions in the [attachment guide](MISSION_ATTACHMENTS.md) for team size, review, placeholders and HTTPS citations. Existing two-agent regression cases now reopen the reviewed downloads, inspect the clickable label and destination, and compare every unrelated package part.
+- Two isolated app missions used local Ollama inference for both author and reviewer. Each edited a synthetic schedule below a citation. Both steps used the pinned preference and excluded a misleadingly titled demo. Word and PowerPoint downloads returned HTTP 200 and matched the reviewed hashes. Only the expected document or slide XML changed. The original citation and line break survived.
+- All 12 focused cases and all 1,099 release tests passed, along with three JavaScript checks and the 80-file preflight. This check covered ordinary two-line templates. It did not assess complex layouts or establish user acceptance.
+
 ### Changes to existing Office line counts — 23 December 2026
 
 - Exact replacements in new Word and PowerPoint missions now rebuild ordinary separators when the requested sequence changes. This prevents duplicate blank lines. Edits that would discard Word page or column breaks are rejected. Older missions retain their original matching rules.

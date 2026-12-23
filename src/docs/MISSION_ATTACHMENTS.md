@@ -19,9 +19,20 @@ Files are stored in the instance's private runtime database, excluded from sourc
 | Edit existing document or slides | A new copy with only requested text substitutions |
 | Fill explicit template placeholders | Replace `{{RESPONSE}}` and optional `{{REQUEST}}` in an Office template |
 
-For design reuse or edits, select the uploaded DOCX/PPTX as **Office source**, and choose one Bulter. Describe precisely what to replace and what to retain. The response is a JSON list of proposed `old` and `new` paragraph texts for review. **Download using [filename]** applies only unique, exact source matches; malformed or ambiguous edits are rejected. All other package parts remain unchanged. Repeated identical paragraphs cannot currently be targeted individually. This is text editing within the source design, not an autonomous slide designer: it does not move objects, replace pictures, add slides or redraw charts. Source sample wording not selected for replacement remains present.
+### Edit or reuse a Word document or PowerPoint file
 
-Placeholder templates must contain `{{RESPONSE}}` in a paragraph or slide text box; a marker may span formatted runs. Use the separate template download after completion. Replacement text uses the first run's formatting; review line breaks and text overflow in Word or PowerPoint. Large responses may not fit the original text box. Original uploads are never overwritten.
+1. In **Files & photos**, choose **Edit existing document or slides** or **Create new content using its design**. Select the DOCX or PPTX under **Office source / template**.
+2. Choose one Bulter for a direct edit. For a reviewed edit, choose two Bulters in author and reviewer order and enter one to eight **structured review criteria**, one per line. The criteria are required for two-agent editing.
+3. Specify the full original paragraph and replacement. Keep line breaks, tabs and citation labels where needed. For example, ask to change “Draft schedule” to “Revised schedule” while keeping the linked source label on the preceding line.
+4. Start the mission. After successful completion, choose **Download using [filename]** for the edited copy. Inspect the result in Word or PowerPoint before sharing. The original upload stays unchanged.
+
+The author returns a JSON object containing up to 100 replacements with `old` and `new` text. Each original paragraph must match exactly once. Identical repeated paragraphs cannot be targeted individually. The app rejects ambiguous or malformed proposals and changes that would discard Word page or column breaks.
+
+Edit and design-reuse modes change text within the existing layout. Unselected sample wording remains. These modes cannot move objects, replace pictures, add slides or redraw charts. Longer text may overflow its original space.
+
+### Fill placeholders
+
+Place `{{RESPONSE}}` in a paragraph or slide text box and optionally include `{{REQUEST}}`. A marker can span formatted runs within a line. A break or tab inside a marker prevents matching. Replacement text starts with the first run’s formatting. Use **Download using [filename]** after completion. Structured review is unavailable in placeholder mode.
 
 ## Privacy and security
 
@@ -31,7 +42,7 @@ Placeholder templates must contain `{{RESPONSE}}` in a paragraph or slide text b
 - Every photo recipient must advertise Ollama `vision` capability. Photos currently cannot be sent to cloud providers or LM Studio. See [Ollama vision API](https://github.com/ollama/ollama/blob/main/docs/capabilities/vision.mdx).
 - Documents require both mission cloud consent and separate attachment consent before any cloud team receives them. Filename, extracted content and derived handoffs can leave the Mac only with those approvals.
 - Uploaded content is untrusted reference material, not authority to perform actions. Prompt boundaries reduce but cannot eliminate prompt-injection risk.
-- Generated Office copies reject external relationships and embedded objects. No uploaded macros or external links are executed.
+- Office exports reject embedded objects and external relationships except validated HTTPS citation links. The app does not open these links or run uploaded macros.
 
 ## Warnings
 
@@ -57,6 +68,6 @@ Placeholder templates must contain `{{RESPONSE}}` in a paragraph or slide text b
 
 ## Two-agent Office text review
 
-- Select two Bulters, an Office source in edit/design-reuse mode, and explicit structured review criteria. The author proposes exact paragraph replacements; the reviewer assesses text extracted from the resulting file.
-- The app retains the generated file and binds the review to its SHA-256. Only passing structured assessments permit downloading those exact bytes. User acceptance is separate.
-- This workflow preserves existing layout/assets but does not add pictures, diagrams or new slides. Two-agent structured Office workflows support explicit recovery and up to two revision rounds; retained bytes and text projections are revalidated. Rendered-layout inspection remains pending. Long resulting text must fit the complete review budget.
+- The reviewer receives the resulting file’s text, including PowerPoint speaker notes. The complete text must fit the review budget. The reviewer does not inspect rendered pages or slides.
+- The app saves the edited file and binds its structured review to the file’s SHA-256 hash. Download requires a passing assessment for those exact bytes. A passing assessment still requires human review.
+- After an interruption, use **Resume unfinished steps** when offered. If a completed review identifies issues, up to two revision rounds are supported. The app rechecks the retained file and text before reuse.

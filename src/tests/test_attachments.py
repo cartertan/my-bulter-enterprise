@@ -877,6 +877,18 @@ def test_two_agent_office_review_binds_exact_export(
         assert hashlib.sha256(exported.content).hexdigest() == mission['artifact_sha256']
         assert exported.content == base64.b64decode(artifact['raw'])
         assert office_paragraphs(exported.content, 'output.' + kind) == ['Reviewed wording']
+        # Text and artifact hashes alone cannot detect a dropped or retargeted citation.
+        if kind == "docx":
+            paragraph = Document(io.BytesIO(exported.content)).paragraphs[0]
+            links = [(link.text, link.address) for link in paragraph.hyperlinks]
+        else:
+            paragraph = Presentation(io.BytesIO(exported.content)).slides[0].shapes[0].text_frame.paragraphs[0]
+            links = [(run.text, run.hyperlink.address) for run in paragraph.runs if run.hyperlink.address]
+        assert links == [("Reviewed wording", "https://example.com/citation")]
+        with zipfile.ZipFile(io.BytesIO(source)) as before, zipfile.ZipFile(io.BytesIO(exported.content)) as after:
+            assert before.namelist() == after.namelist()
+            changed = [name for name in before.namelist() if before.read(name) != after.read(name)]
+            assert changed == ["word/document.xml" if kind == "docx" else "ppt/slides/slide1.xml"]
         # A cached pass cannot substitute for the retained assessment or the original team.
         author, reviewer = mission['steps']
         changed = json.loads(reviewer['output'])
