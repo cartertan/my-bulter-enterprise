@@ -168,6 +168,8 @@ def compose_presentation(manifest: dict, sources: list[dict], template: bytes | 
                 arrow.line.fill.background()
         # Reserve the bottom half-inch of the grid for retained master/footer branding.
         citation_text = '\n'.join(source_names[identifier] for identifier in citations)
+        if re.search(r'\{\{[^}]+\}\}', citation_text):
+            raise ValueError('Resolve placeholders in cited source titles before composing the presentation.')
         if len(citation_text) > 320:
             raise ValueError('Citation labels exceed the slide footer budget; shorten source titles.')
         citation_box = textbox(slide, .7, 5.85, 11.8, .8, citation_text, 10, ink)

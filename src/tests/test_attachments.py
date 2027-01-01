@@ -2427,3 +2427,19 @@ def test_photo_resume_rechecks_only_pending_recipients(tmp_path: Path, monkeypat
         assert child["status"] == "completed" and child["reused_step_count"] == 1
         assert checks == [team, team[1:], team[1:]]
         assert len(calls) == 3 and calls[2] == calls[0]
+
+
+def test_composition_checks_only_displayed_citation_placeholders() -> None:
+    """A template marker in a cited title would survive in the footer and notes."""
+    from src.presentation_builder import compose_presentation
+
+    slide = dict(title="Issuance", body="Consent", speaker_notes="Explain consent",
+                 duration_seconds=60, claims=[{"evidence": [{"source_id": "s1", "quote": "Consent"}]}])
+    manifest = {"slides": [slide], "discussion_seconds": 0}
+    sources = [{"source_id": "s1", "title": "Guide {{year}}"}]
+    with pytest.raises(ValueError, match="placeholder"):
+        compose_presentation(manifest, sources)
+    sources.append({"source_id": "unused", "title": "{{unused}}"})
+    sources[0]["title"] = "Guide 2026"
+    deck = Presentation(io.BytesIO(compose_presentation(manifest, sources)))
+    assert any("Guide 2026" in shape.text for shape in deck.slides[0].shapes if shape.has_text_frame)

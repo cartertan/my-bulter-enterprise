@@ -4213,3 +4213,22 @@ def test_partial_outline_revision_replaces_incomplete_draft(tmp_path: Path) -> N
         assert client.get(f"/api/missions/{child['id']}/export/pptx").status_code == 200
         assert client.get(f"/api/missions/{parent['id']}/export/pptx").status_code == 400
         assert app.state.store.get("mission", parent["id"]) == parent
+
+
+@pytest.mark.parametrize("quote", ["duration_seconds", "slide-1", '","body":"', 'Request", "Issue', "Explain consent"])
+def test_outline_review_requires_content_evidence(quote: str) -> None:
+    """Structural keys and slide identifiers cannot establish slide content."""
+    from src.app import draft_hash, validate_draft_review
+
+    draft = json.dumps({"slides": [{"slide_id": "slide-1", "title": "Issuance",
+        "body": "Explain consent", "speaker_notes": "Describe the decision", "flow_steps": ["Request", "Issue"],
+        "duration_seconds": 60}], "discussion_seconds": 0}, separators=(",", ":"))
+    author = dict(output=draft, bulter_id="author", section_id=None, draft_revision=1, status="completed")
+    response = json.dumps({"draft_hash": draft_hash(draft), "criteria": [{
+        "criterion_id": "criterion-1", "result": "pass", "reason": "Found",
+        "evidence_quotes": [quote]}]})
+    result = validate_draft_review(response, author, ["Explain consent"], "reviewer")
+    if quote == "Explain consent":
+        assert result["state"] == "criteria_pass"
+    else:
+        assert result.get("error_code") == "review_evidence"

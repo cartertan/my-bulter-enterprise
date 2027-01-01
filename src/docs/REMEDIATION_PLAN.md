@@ -1,5 +1,12 @@
 ## Mission reliability and artifact delivery remediation
 
+### Reviewer evidence and slide citations — resumed #4 and #8
+
+- A valid timed outline previously allowed a passing review based on a JSON key, a slide ID or punctuation spanning separate fields. The validator now matches individual decoded content fields and complete ordered flow arrays. Ordinary prose still supports literal quotations. This checks evidence presence only. A reviewer can still misinterpret a real passage.
+- An isolated app check with simulated responses returned completed_with_issues for a field-name quotation and completed for the body quotation. Both left acceptance unassessed.
+- The compositor now rejects unresolved double-brace markers in cited source titles. Unused titles do not block composition. A synthetic slide rendered with the corrected citation, three flow labels and a visible title. The primary PDF extractor flagged an unmapped glyph in the title. Independent extraction found all seven text fragments. The render warning remains visible.
+- Both issues remain open for broader model accuracy and template fidelity checks. The earlier daily-use review covers the other five issues.
+
 ### Daily-use review — 24 December 2026
 
 The five active issues are ready for one acceptance review on draft PR #10. The checks below used synthetic data. Issues #4 and #8 remain deferred. Issue #9 tracks progress.

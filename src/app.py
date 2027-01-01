@@ -735,7 +735,7 @@ def criteria_prompt(prompt: str, criteria: list[str], reviewed_hash: str | None 
                    'For workflow consistency criteria, also inspect flow_steps in their listed order and image captions; '
                    'check actors and prerequisites against the body/notes. Text review does not establish visual correctness. '
                    'When assessing flow order, quote the actual ordered flow_steps array, not only nearby prose. '
-                   'Native outline evidence may quote a JSON array of its exact flow labels in the original order. '
+                   'Quote outline content or complete ordered flow arrays. Avoid JSON keys and slide IDs. '
                    'Compare each flow with its own branch and stated scope: refusal or failure paths need not '
                    'perform the successful approval/disclosure sequence. Still flag contradictions within that branch. '
                    'A quotation proves that text exists, not that the criterion is satisfied. '
@@ -781,7 +781,7 @@ def review_response_schema(criteria: list[str], reviewed_hash: str, artifact_par
     return schema
 
 
-def timed_review_texts(output: str) -> list[str]:
+def timed_review_texts(output: str, *, full_flows: set[str] | None = None) -> list[str]:
     """Decode only validated outline text fields; JSON escaping is not presentation content."""
     try:
         outline = parse_presentation_outline(output)
@@ -793,7 +793,11 @@ def timed_review_texts(output: str) -> list[str]:
         if slide.flow_steps:
             # Preserve the ordered array as a native evidence projection, rather
             # than forcing the reviewer to choose only disconnected labels.
-            texts.append(json.dumps(slide.flow_steps, ensure_ascii=False))
+            ordered = json.dumps(slide.flow_steps, ensure_ascii=False)
+            if full_flows is None:
+                texts.append(ordered)
+            else:
+                full_flows.add(ordered)
         for claim in slide.claims:
             texts.append(claim.text)
             texts.extend(citation.quote for citation in claim.evidence)
@@ -952,7 +956,9 @@ def validate_draft_review(output: str, author: dict, criteria: list[str], review
         return invalid("review_draft_hash", "Review refers to the wrong draft hash. Use the exact review hash supplied for this artifact revision.")
     if len(review.criteria) != len(expected) or {item.criterion_id for item in review.criteria} != expected:
         return invalid("review_criteria", "Review must assess every requested criterion exactly once using the supplied criterion IDs.")
-    native_texts = artifact_paragraphs if artifact_paragraphs is not None else timed_review_texts(author["output"])
+    full_flows: set[str] = set()
+    native_texts = (artifact_paragraphs if artifact_paragraphs is not None
+                    else timed_review_texts(author["output"], full_flows=full_flows))
     for item in review.criteria:
         if item.result == "pass" and author["status"] != "completed":
             return invalid("review_incomplete_draft", "A passing assessment cannot rely on an incomplete author draft.")
@@ -1000,9 +1006,10 @@ def validate_draft_review(output: str, author: dict, criteria: list[str], review
         for quote_number, quote in enumerate(item.evidence_quotes, 1):
             # Artifact JSON is a transport envelope, not visible document evidence.
             # Its quotes, keys and hash must not satisfy artifact-text criteria.
-            present = any(quote in text for text in native_texts)
-            if artifact_paragraphs is None:
-                present = present or quote in author["output"]
+            # Only unstructured drafts allow literal matching across the entire response.
+            present = quote in full_flows or any(quote in text for text in native_texts)
+            if artifact_paragraphs is None and not native_texts:
+                present = quote in author["output"]
             if not quote.strip() or len(quote) > 2000 or not present:
                 # Criterion IDs were checked above; expose positions, never generated quotation text.
                 criterion_number = int(item.criterion_id.split("-")[1])
