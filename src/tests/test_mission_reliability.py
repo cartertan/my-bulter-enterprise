@@ -4248,3 +4248,27 @@ def test_excessive_json_nesting_preserves_outline_and_repair_diagnostics() -> No
     assert timed_review_texts(nested) == []
     with pytest.raises(ValueError, match="No edit was applied"):
         apply_native_repair(json.dumps(timed_outline()), nested)
+
+
+@pytest.mark.parametrize("failure", ["malformed", "stale", "false_pass"])
+def test_all_forbidden_labels_measured_before_review_verdict(failure: str) -> None:
+    """A bad response or early verdict must not conceal later slide findings."""
+    from src.app import draft_hash, validate_draft_review
+
+    outline = timed_outline(60, 0)
+    first = outline["slides"][0]
+    first["flow_steps"] = ["Request", "Skip review"]
+    outline["slides"].append(dict(first, slide_id="slide-2", flow_steps=["Skip review", "Issue"]))
+    draft = json.dumps(outline)
+    author = dict(output=draft, status="completed", bulter_id="author", section_id="section-1", draft_revision=1)
+    criteria = ["Forbidden native flow label: " + label for label in ("Issue", "Skip review", "Delete")]
+    response = json.dumps({"draft_hash": draft_hash("other" if failure == "stale" else draft),
+        "criteria": [dict(criterion_id=f"criterion-{i}", result="pass", reason="Synthetic",
+                          evidence_quotes=["Request"]) for i in (2, 1, 3)]})
+    result = validate_draft_review("invalid" if failure == "malformed" else response, author, criteria, "reviewer")
+    assert result["state"] == "invalid"
+    assert result["error_code"] == {"malformed": "review_json", "stale": "review_draft_hash",
+                                    "false_pass": "review_flow_label"}[failure]
+    assert [(check["criterion_id"], check["state"], check["slide_positions"])
+            for check in result.get("deterministic_checks", [])] == [
+        ("criterion-1", "present", [2]), ("criterion-2", "present", [1, 2]), ("criterion-3", "absent", [])]

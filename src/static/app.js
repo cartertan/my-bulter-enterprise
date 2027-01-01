@@ -546,6 +546,11 @@ function renderDetail() {
       if (step.review.blocking_checks?.length) block.append(el('p', 'error', `Blocking checks: ${step.review.blocking_checks.join(', ')}`));
       if (step.review.error) block.append(el('p', 'error', step.review.error));
       for (const check of step.review.deterministic_checks || []) {
+        if (check.kind === 'forbidden_native_flow_label') {
+          const slides = check.slide_positions;
+          const finding = slides.length ? `found on slide${slides.length === 1 ? '' : 's'} ${slides.join(', ')}` : 'absent';
+          block.append(el('p', slides.length ? 'error' : 'help', `App check — ${check.criterion_id}: forbidden flow label ${finding} in the retained outline.`));
+        }
         if (check.kind === 'retained_word_limit') block.append(el('p', 'help', `App check — ${check.criterion_id}: ${check.actual} retained words / maximum ${check.maximum} · ${check.state}. Includes markup and JSON; separate from the model assessment.`));
       }
       for (const item of step.review.criteria) block.append(el('p', 'help', `${item.criterion_id}: ${item.result} — ${item.reason} · Evidence: ${item.evidence_quotes.join(' / ')}`));

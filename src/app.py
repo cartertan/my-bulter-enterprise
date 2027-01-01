@@ -949,6 +949,24 @@ def validate_draft_review(output: str, author: dict, criteria: list[str], review
                 "criterion_id": f"criterion-{index}", "kind": "retained_word_limit",
                 "actual": actual, "maximum": maximum,
                 "state": "pass" if actual <= maximum else "exceeded"})
+    # Collect every matching slide before a malformed review or early failure can hide it.
+    forbidden_positions: dict[str, list[int]] = {}
+    prefix = 'Forbidden native flow label: '
+    if artifact_paragraphs is None and any(text.startswith(prefix) for text in criteria):
+        try:
+            outline = parse_presentation_outline(author['output'])
+        except (ValueError, TypeError):
+            return invalid('review_flow_label', 'Forbidden native flow label requires a valid native outline.')
+        for index, criterion in enumerate(criteria, 1):
+            if not criterion.startswith(prefix):
+                continue
+            label = criterion.removeprefix(prefix)
+            positions = [number for number, slide in enumerate(outline.slides, 1) if label in slide.flow_steps]
+            identifier = f'criterion-{index}'
+            forbidden_positions[identifier] = positions
+            record.setdefault('deterministic_checks', []).append({
+                'criterion_id': identifier, 'kind': 'forbidden_native_flow_label',
+                'slide_positions': positions, 'state': 'present' if positions else 'absent'})
     try:
         payload = decode_model_json(output)
     except json.JSONDecodeError:
@@ -973,20 +991,9 @@ def validate_draft_review(output: str, author: dict, criteria: list[str], review
         if item.result == "pass" and not item.evidence_quotes:
             return invalid("review_missing_evidence", "Each passing criterion requires an exact quotation from the retained draft.")
         criterion_number = int(item.criterion_id.split("-")[1])
-        forbidden = criteria[criterion_number - 1]
-        if artifact_paragraphs is None and forbidden.startswith('Forbidden native flow label: '):
-            try:
-                outline = parse_presentation_outline(author['output'])
-            except (ValueError, TypeError):
-                return invalid('review_flow_label', 'Forbidden native flow label requires a valid native outline.')
-            label = forbidden.removeprefix('Forbidden native flow label: ')
-            positions = [index for index, slide in enumerate(outline.slides, 1) if label in slide.flow_steps]
-            record.setdefault('deterministic_checks', []).append({
-                'criterion_id': item.criterion_id, 'kind': 'forbidden_native_flow_label',
-                'slide_positions': positions, 'state': 'present' if positions else 'absent'})
-            if positions and item.result == 'pass':
-                return invalid('review_flow_label', 'A forbidden native flow label is present; revise the workflow before passing.',
-                               criterion_number=criterion_number)
+        if forbidden_positions.get(item.criterion_id) and item.result == 'pass':
+            return invalid('review_flow_label', 'A forbidden native flow label is present; revise the workflow before passing.',
+                           criterion_number=criterion_number)
         if (item.result == 'pass' and artifact_paragraphs is None
                 and criteria[criterion_number - 1].startswith('Native flow evidence: ')):
             try:

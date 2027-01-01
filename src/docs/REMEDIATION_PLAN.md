@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Flow findings after invalid reviews — 2 January 2027
+
+- For #4, the app now records every requested forbidden flow label check before processing reviewer output. Three regression cases reproduced missing findings after malformed JSON, a stale draft hash or an early false pass.
+- In an isolated two-slide mission with simulated responses, the invalid review blocked outline export with HTTP 409. After restart, Chrome showed one match on slide 2, another on slides 1 and 2, and an absent label. Acceptance remained unassessed.
+- All 1,119 tests, three JavaScript checks and the 80-file preflight passed. The checks cover exact labels within each retained outline. They cannot determine whether the workflow is correct.
+
 ### Flow diagram boundaries — 2 January 2027
 
 - For #8, generated flow nodes and arrows now retain the template accent and use contrasting outlines scaled to the slide. Five theme cases verify editable shapes, fills, outlines and unchanged theme and master XML.
