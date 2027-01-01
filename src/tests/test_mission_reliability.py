@@ -2718,7 +2718,8 @@ def test_measured_limits_survive_invalid_model_reviews(failure: str) -> None:
         'kind': 'retained_word_limit', 'actual': 3, 'maximum': 2, 'state': 'exceeded'}]
 
 
-def test_invalid_review_measurements_survive_restart_and_revision(tmp_path: Path) -> None:
+@pytest.mark.parametrize("nested", [False, True])
+def test_invalid_review_measurements_survive_restart_and_revision(tmp_path: Path, nested: bool) -> None:
     """Persist app measurements and carry them into repair despite invalid model JSON."""
     import json
     from src.app import draft_hash
@@ -2731,7 +2732,7 @@ def test_invalid_review_measurements_survive_restart_and_revision(tmp_path: Path
         if len(calls) == 1:
             yield 'One two three four five'
         elif len(calls) == 2:
-            yield 'Both agents agree; no JSON needed.'
+            yield '[' * 12000 if nested else 'Both agents agree; no JSON needed.'
         elif len(calls) == 3:
             assert 'review_json' in calls[-1]
             assert 'deterministic_checks' in calls[-1]
@@ -2752,7 +2753,10 @@ def test_invalid_review_measurements_survive_restart_and_revision(tmp_path: Path
         parent = wait_mission(client)
         assert parent['status'] == 'completed_with_issues'
         review = parent['steps'][1]['review']
-        assert review['error_code'] == 'review_json'
+        # Decoder depth varies by Python build. Both errors must remain recoverable.
+        allowed = {'review_json', 'review_json_fields'} if nested else {'review_json'}
+        assert review['error_code'] in allowed
+        assert review['state'] == 'invalid'
         assert review['deterministic_checks'][0]['actual'] == 5
     restored = create_app(database)
     with TestClient(restored) as client, patch('src.app.generate', stream):
@@ -4232,3 +4236,15 @@ def test_outline_review_requires_content_evidence(quote: str) -> None:
         assert result["state"] == "criteria_pass"
     else:
         assert result.get("error_code") == "review_evidence"
+
+
+def test_excessive_json_nesting_preserves_outline_and_repair_diagnostics() -> None:
+    """Provider output beyond decoder depth must follow ordinary invalid-output paths."""
+    from src.app import apply_native_repair, parse_presentation_outline, timed_review_texts
+
+    nested = "[" * 12000
+    with pytest.raises(ValueError, match="Author outline is invalid"):
+        parse_presentation_outline(nested)
+    assert timed_review_texts(nested) == []
+    with pytest.raises(ValueError, match="No edit was applied"):
+        apply_native_repair(json.dumps(timed_outline()), nested)

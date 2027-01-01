@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Recovery from deeply nested model output — 1 January 2027
+
+- For #4, excessive JSON nesting previously caused an internal mission failure. Outline, review and revision parsing now report invalid output through their existing validation paths. Two regression cases reproduced the failure. A corrected revision completed after restart without replaying calls or modifying the parent.
+- A separate isolated section mission used simulated responses. The invalid review retained the 1,920-second total and 120-second overrun against a 30-minute budget. The mission completed with issues, PowerPoint export returned HTTP 400 and acceptance remained unassessed.
+- All 1,112 tests, three JavaScript checks and the 80-file preflight passed. Recovery from malformed output does not establish reviewer accuracy.
+
 ### Repeated slide labels — 1 January 2027
 
 - For #8, both PDF text checks now count repeated normalized fragments per page. The comparison reports how many missing copies the second extractor recovered. Two regression cases reproduced the previous false pass.

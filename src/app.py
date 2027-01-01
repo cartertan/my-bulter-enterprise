@@ -304,10 +304,18 @@ def unique_json_fields(pairs: list[tuple]) -> dict:
     return result
 
 
+def decode_model_json(output: str) -> object:
+    """Route excessive nesting through the same validation paths as duplicate fields."""
+    try:
+        return json.loads(output, object_pairs_hook=unique_json_fields)
+    except RecursionError as exc:
+        raise ValueError("Model JSON exceeds the decoder nesting limit.") from exc
+
+
 def parse_presentation_outline(output: str) -> TimedPresentation:
     """Validate model JSON without propagating input values or parser internals into errors."""
     try:
-        return TimedPresentation.model_validate(json.loads(output, object_pairs_hook=unique_json_fields))
+        return TimedPresentation.model_validate(decode_model_json(output))
     except (ValueError, TypeError) as exc:
         raise ValueError("Author outline is invalid. Return one JSON object with the required slide fields, unique slide IDs, positive integer speaking durations and nonnegative discussion; no extra or duplicate fields.") from exc
 
@@ -942,7 +950,7 @@ def validate_draft_review(output: str, author: dict, criteria: list[str], review
                 "actual": actual, "maximum": maximum,
                 "state": "pass" if actual <= maximum else "exceeded"})
     try:
-        payload = json.loads(output, object_pairs_hook=unique_json_fields)
+        payload = decode_model_json(output)
     except json.JSONDecodeError:
         return invalid("review_json", "Review must be one valid JSON object without prose or markdown fences.")
     except (ValueError, TypeError):
@@ -1097,10 +1105,10 @@ def apply_native_repair(draft: str, output: str) -> str:
     """Apply a bounded hash-bound repair atomically, preserving all other fields."""
     try:
         original = parse_presentation_outline(draft)
-        repair = NativeRevisionRepair.model_validate(json.loads(output, object_pairs_hook=unique_json_fields))
+        repair = NativeRevisionRepair.model_validate(decode_model_json(output))
         if repair.draft_hash != draft_hash(draft):
             raise ValueError('hash')
-        edited = json.loads(draft, object_pairs_hook=unique_json_fields)
+        edited = decode_model_json(draft)
         slides = {slide['slide_id']: slide for slide in edited['slides']}
         seen = set()
         for edit in repair.edits:
@@ -1194,7 +1202,7 @@ def revision_change_check(previous: str, output: str, complete: bool) -> dict:
 def revision_review_output(output: str) -> dict | str:
     """Use validated JSON values without nested string escaping; retain invalid text verbatim."""
     try:
-        parsed = json.loads(output, object_pairs_hook=unique_json_fields)
+        parsed = decode_model_json(output)
         DraftReview.model_validate(parsed)
     except (ValueError, TypeError):
         return output
@@ -1219,7 +1227,7 @@ def revision_assessment(reviewer: dict) -> dict | None:
     if not isinstance(assessment, dict):
         return assessment
     try:
-        raw = json.loads(reviewer['output'], object_pairs_hook=unique_json_fields)
+        raw = decode_model_json(reviewer['output'])
     except (ValueError, TypeError, KeyError):
         return assessment
     if (isinstance(raw, dict) and isinstance(raw.get('criteria'), list)
