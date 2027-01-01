@@ -2443,3 +2443,25 @@ def test_composition_checks_only_displayed_citation_placeholders() -> None:
     sources[0]["title"] = "Guide 2026"
     deck = Presentation(io.BytesIO(compose_presentation(manifest, sources)))
     assert any("Guide 2026" in shape.text for shape in deck.slides[0].shapes if shape.has_text_frame)
+
+
+@pytest.mark.parametrize("rendered,missing", [
+    ("Consent", ["Con sent", "Consent"]),
+    ("Consent\nConsent", ["Consent"]),
+    ("Consent Consent Consent", []),
+])
+def test_render_requires_each_repeated_fragment(rendered: str, missing: list[str]) -> None:
+    """One extracted occurrence cannot satisfy multiple identical labels."""
+    from scripts.render_presentation import text_presence
+
+    result = text_presence(["Consent", "Con sent", "Consent"], rendered)
+    assert result["missing_fragments"] == missing
+    assert result["state"] == ("needs_review" if missing else "present")
+
+
+def test_render_cross_check_recovers_only_one_missing_copy() -> None:
+    """An extractor can recover one instance while another remains absent."""
+    from scripts.render_presentation import compare_missing
+
+    assert compare_missing(["Consent", "Consent"], ["Consent"]) == {
+        "primary_missing_found_by_secondary": ["Consent"], "missing_in_both": ["Consent"]}

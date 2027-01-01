@@ -7,6 +7,7 @@ calls are made by this script. Review only trusted, validated Office packages.
 Author: Carter Tan.
 """
 import argparse
+from collections import Counter
 import hashlib
 import json
 import logging
@@ -48,7 +49,17 @@ def text_presence(expected: list[str], rendered: str) -> dict:
     def normalize(value: str) -> str:
         return ''.join(unicodedata.normalize('NFKC', value).split())
     actual = normalize(rendered)
-    missing = [fragment for fragment in expected if normalize(fragment) not in actual]
+    # Repeated labels need distinct, non-overlapping occurrences on this page.
+    remaining: dict[str, int] = {}
+    missing = []
+    for fragment in expected:
+        key = normalize(fragment)
+        if key not in remaining:
+            remaining[key] = actual.count(key)
+        if remaining[key]:
+            remaining[key] -= 1
+        else:
+            missing.append(fragment)
     # These markers can also be literal text; flag a possible extraction problem, not a diagnosis.
     cid_markers = len(re.findall(r'\(cid:\d+\)', rendered))
     replacements = rendered.count('\ufffd')
@@ -56,6 +67,19 @@ def text_presence(expected: list[str], rendered: str) -> dict:
             'expected_fragments': len(expected), 'missing_fragments': missing,
             'extraction_warnings': ['possible_unmapped_glyphs'] if cid_markers or replacements else [],
             'cid_marker_count': cid_markers, 'replacement_character_count': replacements}
+
+
+def compare_missing(primary: list[str], secondary: list[str]) -> dict:
+    """Match missing copies once each while preserving primary report order."""
+    unmatched = Counter(secondary)
+    shared, recovered = [], []
+    for text in primary:
+        if unmatched[text]:
+            shared.append(text)
+            unmatched[text] -= 1
+        else:
+            recovered.append(text)
+    return {'primary_missing_found_by_secondary': recovered, 'missing_in_both': shared}
 
 
 def independent_text_check(pdf: Path, expected_pages: list[list[str]]) -> dict:
@@ -168,9 +192,7 @@ def render_presentation(source: Path, expected_sha256: str, output: Path,
             for page, secondary in zip(pages, report['independent_text_check']['pages']):
                 primary_missing = page['text_presence']['missing_fragments']
                 secondary_missing = secondary['missing_fragments']
-                page['text_extraction_comparison'] = {
-                    'primary_missing_found_by_secondary': [text for text in primary_missing if text not in secondary_missing],
-                    'missing_in_both': [text for text in primary_missing if text in secondary_missing]}
+                page['text_extraction_comparison'] = compare_missing(primary_missing, secondary_missing)
     (output / 'render-report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     return report
 

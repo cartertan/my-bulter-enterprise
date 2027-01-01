@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Repeated slide labels — 1 January 2027
+
+- For #8, both PDF text checks now count repeated normalized fragments per page. The comparison reports how many missing copies the second extractor recovered. Two regression cases reproduced the previous false pass.
+- An isolated two-agent mission with simulated responses exported a hash-verified slide. Visual inspection and independent extraction confirmed all three copies of Consent in the title, body and diagram. Removing one copy from the extracted text flagged one missing occurrence.
+- All 1,110 tests, three JavaScript checks and the 80-file preflight passed. Counts cannot verify placement or clipping. Visual fidelity across templates and user acceptance remain open.
+
 ### Reviewer evidence and slide citations — resumed #4 and #8
 
 - A valid timed outline previously allowed a passing review based on a JSON key, a slide ID or punctuation spanning separate fields. The validator now matches individual decoded content fields and complete ordered flow arrays. Ordinary prose still supports literal quotations. This checks evidence presence only. A reviewer can still misinterpret a real passage.
