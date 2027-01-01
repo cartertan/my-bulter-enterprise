@@ -1257,6 +1257,7 @@ def test_composer_rejects_content_it_cannot_place(problem: str) -> None:
 @pytest.mark.parametrize("header,accent,title_color,label_color", [
     ("142D40", "AD2556", "FFFFFF", "FFFFFF"),
     ("FFFFFF", "FFE680", "000000", "000000"),
+    ("FFFFFF", "FFFFFF", "000000", "000000"),
     ("222222", "00FF00", "FFFFFF", "000000"),
     ("EEEEEE", "0000FF", "000000", "FFFFFF"),
 ])
@@ -1264,6 +1265,7 @@ def test_composition_reuses_theme_dimensions_and_replaces_sample_slides(
         header: str, accent: str, title_color: str, label_color: str) -> None:
     """Custom theme bytes persist while generated text and diagram use its styling."""
     from lxml import etree as ET
+    from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
     from src.presentation_builder import compose_presentation
     source = office('pptx', 'Obsolete sample wording')
     modified = io.BytesIO()
@@ -1289,6 +1291,14 @@ def test_composition_reuses_theme_dimensions_and_replaces_sample_slides(
     nodes = [shape for shape in deck.slides[0].shapes if shape.has_text_frame and shape.text == 'Consent']
     assert str(nodes[0].fill.fore_color.rgb) == accent
     assert str(nodes[0].text_frame.paragraphs[0].font.color.rgb) == label_color
+    assert nodes[0].line.width > 0
+    assert str(nodes[0].line.color.rgb) == label_color
+    arrows = [shape for shape in deck.slides[0].shapes
+              if shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and shape.auto_shape_type == MSO_SHAPE.DOWN_ARROW]
+    assert len(arrows) == 1
+    assert str(arrows[0].fill.fore_color.rgb) == accent
+    assert arrows[0].line.width > 0
+    assert str(arrows[0].line.color.rgb) == label_color
     title = next(shape for shape in deck.slides[0].shapes if shape.has_text_frame and shape.text == 'New presentation')
     assert str(title.text_frame.paragraphs[0].font.color.rgb) == title_color
     assert str(deck.slides[0].shapes[0].fill.fore_color.rgb) == header

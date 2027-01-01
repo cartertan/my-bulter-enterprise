@@ -88,6 +88,13 @@ def compose_presentation(manifest: dict, sources: list[dict], template: bytes | 
                            if re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', identifier)}
     images = images or {}
 
+    def style_flow_shape(shape: Shape) -> None:
+        """Keep boundaries visible even when the accent matches the slide background."""
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = RGBColor.from_string(teal)
+        shape.line.color.rgb = RGBColor.from_string(label_color)
+        shape.line.width = Pt(font_scale)
+
     def configure_text(shape, text: str, size: int, color: str) -> None:
         """Reject explicit line overflow; wrapping still requires rendered validation."""
         frame = shape.text_frame
@@ -171,15 +178,11 @@ def compose_presentation(manifest: dict, sources: list[dict], template: bytes | 
         for position, label in enumerate(flow):
             y = 1.55 + position * .9
             node = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, *bounds(7, y, 5.4, .65))
-            node.fill.solid()
-            node.fill.fore_color.rgb = RGBColor.from_string(teal)
-            node.line.fill.background()
+            style_flow_shape(node)
             configure_text(node, label, 18, label_color)
             if position + 1 < len(flow):
                 arrow = slide.shapes.add_shape(MSO_SHAPE.DOWN_ARROW, *bounds(9.45, y + .67, .35, .2))
-                arrow.fill.solid()
-                arrow.fill.fore_color.rgb = RGBColor.from_string(teal)
-                arrow.line.fill.background()
+                style_flow_shape(arrow)
         # Reserve the bottom half-inch of the grid for retained master/footer branding.
         citation_text = '\n'.join(source_names[identifier] for identifier in citations)
         if re.search(r'\{\{[^}]+\}\}', citation_text):

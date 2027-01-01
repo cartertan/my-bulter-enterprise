@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Flow diagram boundaries — 2 January 2027
+
+- For #8, generated flow nodes and arrows now retain the template accent and use contrasting outlines scaled to the slide. Five theme cases verify editable shapes, fills, outlines and unchanged theme and master XML.
+- Three isolated app missions used simulated responses and white, yellow or navy accents. All three hash-verified renders showed three distinct nodes and two arrows. Each yellow arrow region went from zero to 100 dark pixels at the same rendering scale.
+- All 1,116 tests, three JavaScript checks and the 80-file preflight passed. These examples cover simple solid fills. Other backgrounds and final visual acceptance remain unverified.
+
 ### Slide title and flow label contrast — 1 January 2027
 
 - For #8, white text could disappear against light template colors. The app now selects black when white falls below 4.5:1 contrast on the generated title or flow panel. Tests confirm that the original theme, master and fill colors remain intact.
