@@ -1254,7 +1254,14 @@ def test_composer_rejects_content_it_cannot_place(problem: str) -> None:
         compose_presentation({'slides': [slide], 'discussion_seconds': 0}, [])
 
 
-def test_composition_reuses_theme_dimensions_and_replaces_sample_slides() -> None:
+@pytest.mark.parametrize("header,accent,title_color,label_color", [
+    ("142D40", "AD2556", "FFFFFF", "FFFFFF"),
+    ("FFFFFF", "FFE680", "000000", "000000"),
+    ("222222", "00FF00", "FFFFFF", "000000"),
+    ("EEEEEE", "0000FF", "000000", "FFFFFF"),
+])
+def test_composition_reuses_theme_dimensions_and_replaces_sample_slides(
+        header: str, accent: str, title_color: str, label_color: str) -> None:
     """Custom theme bytes persist while generated text and diagram use its styling."""
     from lxml import etree as ET
     from src.presentation_builder import compose_presentation
@@ -1266,7 +1273,8 @@ def test_composition_reuses_theme_dimensions_and_replaces_sample_slides() -> Non
             if item.filename == 'ppt/theme/theme1.xml':
                 root = ET.fromstring(content)
                 ns = {'a': 'http://schemas.openxmlformats.org/drawingml/2006/main'}
-                root.xpath('./a:themeElements/a:clrScheme/a:accent1/a:srgbClr', namespaces=ns)[0].set('val', 'AD2556')
+                for role, value in (('dk2', header), ('accent1', accent)):
+                    root.xpath(f'./a:themeElements/a:clrScheme/a:{role}/a:srgbClr', namespaces=ns)[0].set('val', value)
                 root.xpath('./a:themeElements/a:fontScheme/a:minorFont/a:latin', namespaces=ns)[0].set('typeface', 'Arial')
                 content = ET.tostring(root)
             new.writestr(item, content)
@@ -1279,7 +1287,11 @@ def test_composition_reuses_theme_dimensions_and_replaces_sample_slides() -> Non
     assert len(deck.slides) == 1
     assert 'Obsolete sample wording' not in '\n'.join(office_paragraphs(result, 'output.pptx'))
     nodes = [shape for shape in deck.slides[0].shapes if shape.has_text_frame and shape.text == 'Consent']
-    assert str(nodes[0].fill.fore_color.rgb) == 'AD2556'
+    assert str(nodes[0].fill.fore_color.rgb) == accent
+    assert str(nodes[0].text_frame.paragraphs[0].font.color.rgb) == label_color
+    title = next(shape for shape in deck.slides[0].shapes if shape.has_text_frame and shape.text == 'New presentation')
+    assert str(title.text_frame.paragraphs[0].font.color.rgb) == title_color
+    assert str(deck.slides[0].shapes[0].fill.fore_color.rgb) == header
     assert nodes[0].text_frame.paragraphs[0].font.name == 'Arial'
     with zipfile.ZipFile(io.BytesIO(modified.getvalue())) as old, zipfile.ZipFile(io.BytesIO(result)) as new:
         assert old.read('ppt/theme/theme1.xml') == new.read('ppt/theme/theme1.xml')

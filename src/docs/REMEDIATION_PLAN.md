@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Slide title and flow label contrast — 1 January 2027
+
+- For #8, white text could disappear against light template colors. The app now selects black when white falls below 4.5:1 contrast on the generated title or flow panel. Tests confirm that the original theme, master and fill colors remain intact.
+- Three new theme cases failed before the change. All 1,115 tests, three JavaScript checks and the 80-file preflight passed afterward.
+- An isolated app mission with simulated author and reviewer responses used a white header and yellow flow nodes. The hash-verified render showed the title and all three labels clearly. Pixel checks confirmed dark lettering in each region. The pale connector arrows remain unchanged. This does not assess arbitrary slide backgrounds or establish user acceptance.
+
 ### Recovery from deeply nested model output — 1 January 2027
 
 - For #4, excessive JSON nesting previously caused an internal mission failure. Outline, review and revision parsing now report invalid output through their existing validation paths. Two regression cases reproduced the failure. A corrected revision completed after restart without replaying calls or modifying the parent.

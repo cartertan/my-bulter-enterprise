@@ -29,6 +29,17 @@ PANEL_BODY_LIMIT = 420
 FLOW_LABEL_LIMIT = 50
 
 
+def panel_text_color(fill: str) -> str:
+    """Keep white type on solid sRGB fills when contrast reaches 4.5:1."""
+    def linear(channel: int) -> float:
+        value = channel / 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = map(linear, bytes.fromhex(fill))
+    luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    return 'FFFFFF' if 1.05 / (luminance + 0.05) >= 4.5 else '000000'
+
+
 def compose_presentation(manifest: dict, sources: list[dict], template: bytes | None = None,
                          images: dict[str, dict] | None = None) -> bytes:
     """Build real editable text, flow shapes, timing and provenance speaker notes."""
@@ -63,6 +74,9 @@ def compose_presentation(manifest: dict, sources: list[dict], template: bytes | 
             else: ink = value
         fonts = theme.xpath('./a:themeElements/a:fontScheme/a:minorFont/a:latin/@typeface', namespaces=ns)
         if fonts and fonts[0]: font_name = fonts[0]
+
+    title_color = panel_text_color(navy)
+    label_color = panel_text_color(teal)
 
     def bounds(x: float, y: float, width: float, height: float) -> tuple:
         """Scale the composition grid to the retained template dimensions."""
@@ -136,7 +150,7 @@ def compose_presentation(manifest: dict, sources: list[dict], template: bytes | 
         header.fill.solid()
         header.fill.fore_color.rgb = RGBColor.from_string(navy)
         header.line.fill.background()
-        textbox(slide, .65, .2, 12, .9, item['title'], 28, 'FFFFFF')
+        textbox(slide, .65, .2, 12, .9, item['title'], 28, title_color)
         textbox(slide, .7, 1.65, 5.4 if flow or image_id else 11.8, 4.1, item['body'], 20 if flow or image_id else 22, ink)
         image_note = ''
         if image_id:
@@ -160,7 +174,7 @@ def compose_presentation(manifest: dict, sources: list[dict], template: bytes | 
             node.fill.solid()
             node.fill.fore_color.rgb = RGBColor.from_string(teal)
             node.line.fill.background()
-            configure_text(node, label, 18, 'FFFFFF')
+            configure_text(node, label, 18, label_color)
             if position + 1 < len(flow):
                 arrow = slide.shapes.add_shape(MSO_SHAPE.DOWN_ARROW, *bounds(9.45, y + .67, .35, .2))
                 arrow.fill.solid()
