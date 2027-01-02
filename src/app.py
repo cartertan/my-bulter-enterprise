@@ -1206,6 +1206,19 @@ def revision_change_check(previous: str, output: str, complete: bool) -> dict:
     return result
 
 
+def failed_outline_requires_change(feedback: dict) -> bool:
+    """Keep explicit failures unresolved until the corresponding outline changes."""
+    assessment = feedback.get('assessment') or {}
+    prior = feedback.get('review_output')
+    criteria = assessment.get('criteria', [])
+    if assessment.get('criteria_source') and isinstance(prior, dict):
+        criteria = prior.get('criteria', [])
+    # A prior invalid response or a different section's failure can require only a retry.
+    return ('unchanged_failed_outline' in assessment.get('blocking_checks', [])
+            or (assessment.get('state') == 'needs_revision'
+                and any(item.get('result') == 'fail' for item in criteria)))
+
+
 def revision_review_output(output: str) -> dict | str:
     """Use validated JSON values without nested string escaping; retain invalid text verbatim."""
     try:
@@ -1348,6 +1361,12 @@ def assemble_section_outline(mission: dict) -> dict:
                or step.get("bulter_id") != mission["team"][role]["id"]
                for role, step in enumerate((author, reviewer))):
             raise ValueError("Section review identity or completion is inconsistent.")
+        prior_sections = mission.get('section_revision_feedback')
+        if prior_sections and len(prior_sections) != len(mission['sections']):
+            raise ValueError('Section revision history is incomplete.')
+        if (prior_sections and failed_outline_requires_change(prior_sections[index])
+                and revision_change_check(prior_sections[index]['draft'], author['output'], True)['state'] == 'unchanged'):
+            raise ValueError('A previously failed section outline is unchanged.')
         review = validate_draft_review(reviewer["output"], author, mission["review_criteria"], reviewer["bulter_id"])
         if review["state"] != "criteria_pass":
             raise ValueError("Every section needs a passing review bound to its current draft.")
@@ -2607,6 +2626,12 @@ def create_app(database: Path | None = None, vault: Path | None = None, credenti
                             step["review"]["artifact_sha256"] = mission["artifact_sha256"]
                         if step["status"] != "completed":
                             step["review"]["state"] = "invalid"
+                        if (mission.get('revision_feedback') or mission.get('section_revision_feedback')) and (
+                                author.get('revision_change_check', {}).get('state') == 'unchanged'
+                                and failed_outline_requires_change(feedback)):
+                            step['review'].setdefault('blocking_checks', []).append('unchanged_failed_outline')
+                            if step['review']['state'] == 'criteria_pass':
+                                step['review']['state'] = 'needs_revision'
                         if author.get("timing_check", {}).get("state") in {"invalid", "exceeded"}:
                             step["review"].setdefault("blocking_checks", []).append("presentation_timing")
                             if step["review"]["state"] == "criteria_pass":

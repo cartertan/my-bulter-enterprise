@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Unchanged failed outlines — 2 January 2027
+
+- For #4, an explicit failed criterion previously cleared when a reviewer switched to PASS after the author only reformatted the same timed outline. Two regressions reproduced this for single and section drafts. The app retains the model verdict and keeps the failure unresolved across both revision rounds. Section assembly independently compares the retained outlines.
+- An isolated simulated mission blocked PowerPoint export after the initial failure and again after a key-order change. A revised body and fresh passing review allowed draft export. Reopening the file confirmed the new wording. Acceptance remained unassessed.
+- All 1,130 tests, three JavaScript checks and the 80-file preflight passed. A change to a parsed field alone does not establish that the author addressed the finding. Invalid reviewer responses and unrelated sections can still be retried without forcing a rewrite.
+
 ### Theme background contrast — 2 January 2027
 
 - For #8, two regressions reproduced dark text on dark theme backgrounds. The compositor now resolves plain solid theme fills, including indexed background styles and layout color overrides. Unsupported fills retain the existing text color.

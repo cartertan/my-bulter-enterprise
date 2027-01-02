@@ -4272,3 +4272,44 @@ def test_all_forbidden_labels_measured_before_review_verdict(failure: str) -> No
     assert [(check["criterion_id"], check["state"], check["slide_positions"])
             for check in result.get("deterministic_checks", [])] == [
         ("criterion-1", "present", [2]), ("criterion-2", "present", [1, 2]), ("criterion-3", "absent", [])]
+
+
+@pytest.mark.parametrize("sections", [[], ["Consent"]])
+def test_failed_outline_cannot_be_cleared_by_reformatting(tmp_path: Path, sections: list[str]) -> None:
+    """A subsequent PASS cannot repair a failed outline without an actual revision."""
+    from src.app import draft_hash, assemble_section_outline
+
+    app = create_app(tmp_path / "same.sqlite3")
+    outline = timed_outline(60, 0)
+    reviews = []
+
+    async def stream(provider, model, system, messages, **kwargs):
+        if "draft_hash" not in kwargs["options"]["response_schema"]["properties"]:
+            yield json.dumps(outline, indent=len(reviews))
+        else:
+            draft = json.dumps(outline, indent=len(reviews))
+            verdict = "pass" if reviews else "fail"
+            reviews.append(verdict)
+            yield json.dumps({"draft_hash": draft_hash(draft), "criteria": [
+                dict(criterion_id="criterion-1", result=verdict, reason="Synthetic",
+                     evidence_quotes=["Explicit consent"])]})
+
+    with TestClient(app) as client, patch("src.app.generate", stream):
+        client.headers["x-bulter-token"] = app.state.csrf
+        team = [add_bot(client, name)["id"] for name in ("Author", "Reviewer")]
+        client.post("/api/missions", json=dict(prompt="Explain consent", bulter_ids=team,
+            duration_budget_seconds=60, sections=sections, review_criteria=["Explain consent"])).raise_for_status()
+        mission = wait_mission(client)
+        assert mission["steps"][1]["review"]["state"] == "needs_revision"
+        for _ in range(2):
+            client.post(f"/api/missions/{mission['id']}/revise", json={}).raise_for_status()
+            mission = wait_mission(client)
+            assert mission["steps"][0]["revision_change_check"]["state"] == "unchanged"
+            assert mission["status"] == "completed_with_issues"
+            review = mission["steps"][1]["review"]
+            assert review["criteria"][0]["result"] == "pass"
+            assert review["state"] == "needs_revision"
+            assert "unchanged_failed_outline" in review["blocking_checks"]
+            if sections:
+                with pytest.raises(ValueError, match="unchanged"):
+                    assemble_section_outline({**mission, "status": "completed"})
