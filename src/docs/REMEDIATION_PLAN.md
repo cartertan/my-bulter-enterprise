@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Theme background contrast — 2 January 2027
+
+- For #8, two regressions reproduced dark text on dark theme backgrounds. The compositor now resolves plain solid theme fills, including indexed background styles and layout color overrides. Unsupported fills retain the existing text color.
+- Two isolated app missions used simulated author and reviewer responses. The hash-verified renders showed readable white body and footer text on dark blue backgrounds inherited through a master color mapping or selected directly on a layout. Both renders retained all expected text.
+- All 1,128 tests, three JavaScript checks and the 80-file preflight passed. Gradients, images and transformed colors still require visual inspection. Acceptance remains unassessed.
+
 ### Text on dark template backgrounds — 2 January 2027
 
 - For #8, a slide passed text extraction while its body and footer were almost invisible. The compositor now checks explicit solid sRGB backgrounds on the selected layout, falling back to the master only when the layout inherits its background. It preserves the preferred text color at 4.5:1 contrast or higher.

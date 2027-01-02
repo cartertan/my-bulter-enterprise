@@ -2530,3 +2530,42 @@ def test_composed_text_contrasts_with_inherited_solid_background(master, layout,
         for part in (template.slide_master.part, blank.part):
             name = str(part.partname).lstrip("/")
             assert output.read(name) == original.read(name)
+
+
+@pytest.mark.parametrize("background,override,expected", [
+    ("mapped", False, "FFFFFF"),
+    ("mapped", True, "000000"),
+    ("solid", False, "FFFFFF"),
+    ("gradient", False, "000000"),
+    ("transformed", False, "000000"),
+])
+def test_theme_background_text_color(background: str, override: bool, expected: str) -> None:
+    """Follow theme mappings only when the background is an unmodified solid."""
+    from pptx.oxml import parse_xml
+    from pptx.oxml.ns import nsdecls
+    from src.presentation_builder import compose_presentation
+
+    template = Presentation(io.BytesIO(office("pptx", "Sample")))
+    master = template.slide_master._element
+    master.xpath("./p:clrMap")[0].set("bg1", "dk2")
+    layout = min(template.slide_layouts, key=lambda item: len(item.placeholders))._element
+    if override:
+        mapping = layout.xpath("./p:clrMapOvr")[0]
+        mapping.clear()
+        colors = dict(master.xpath("./p:clrMap")[0].attrib, bg1="lt1")
+        mapping.append(parse_xml(f'<a:overrideClrMapping {nsdecls("a")}/>'))
+        mapping[0].attrib.update(colors)
+    if background == "gradient":
+        master.xpath("./p:cSld/p:bg/p:bgRef")[0].set("idx", "1002")
+    if background in {"solid", "transformed"}:
+        transform = '<a:tint val="10000"/>' if background == "transformed" else ""
+        layout.xpath("./p:cSld")[0].insert(0, parse_xml(
+            f'<p:bg {nsdecls("p", "a")}><p:bgPr><a:solidFill><a:schemeClr val="dk2">'
+            f'{transform}</a:schemeClr></a:solidFill></p:bgPr></p:bg>'))
+    source = io.BytesIO()
+    template.save(source)
+    slide = dict(title="Demo", body="Body", speaker_notes="Explain", duration_seconds=60)
+    data = compose_presentation({"slides": [slide], "discussion_seconds": 0}, [], source.getvalue())
+    deck = Presentation(io.BytesIO(data))
+    body = next(s for s in deck.slides[0].shapes if s.has_text_frame and s.text == "Body")
+    assert str(body.text_frame.paragraphs[0].font.color.rgb) == expected

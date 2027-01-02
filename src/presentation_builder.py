@@ -48,19 +48,52 @@ def panel_text_color(fill: str, preferred: str = 'FFFFFF') -> str:
     return 'FFFFFF' if 1.05 / (background + 0.05) >= 4.5 else '000000'
 
 
-def inherited_text_color(layout, ink: str) -> str:
-    """Read explicit solid backgrounds without creating a layout override."""
+def background_rgb(background, layout, theme) -> str | None:
+    """Resolve plain solid fills, including PowerPoint's indexed theme backgrounds."""
+    drawing = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
+    colors = background.xpath('./p:bgPr/a:solidFill/*')
+    refs = background.xpath('./p:bgRef')
+    if refs:
+        index = refs[0].get('idx', '')
+        styles = theme.findall(f'{drawing}themeElements/{drawing}fmtScheme/{drawing}bgFillStyleLst/*')
+        if not re.fullmatch(r'[0-9]{1,10}', index) or not 1001 <= int(index) <= 1000 + len(styles):
+            return None
+        style = styles[int(index) - 1001]
+        if style.tag != drawing + 'solidFill':
+            return None
+        colors = list(style)
+        if (len(colors) == 1 and colors[0].tag == drawing + 'schemeClr'
+                and colors[0].get('val') == 'phClr' and len(colors[0]) == 0):
+            colors = list(refs[0])
+    if len(colors) != 1 or len(colors[0]):
+        return None
+    color = colors[0]
+    if color.tag == drawing + 'schemeClr':
+        role = color.get('val', '')
+        maps = (layout._element.xpath('./p:clrMapOvr/a:overrideClrMapping')
+                or layout.slide_master._element.xpath('./p:clrMap'))
+        if maps and role:
+            role = dict(maps[0].attrib).get(role, role)
+        # Compare tags directly so a template value never becomes an XPath expression.
+        entries = theme.findall(f'{drawing}themeElements/{drawing}clrScheme/*')
+        entry = next((node for node in entries if node.tag == drawing + role), None)
+        if entry is None or len(entry) != 1 or len(entry[0]):
+            return None
+        color = entry[0]
+    if color.tag not in (drawing + 'srgbClr', drawing + 'sysClr'):
+        return None
+    rgb = color.get('lastClr' if color.tag == drawing + 'sysClr' else 'val', '')
+    return rgb if re.fullmatch('[0-9A-Fa-f]{6}', rgb) else None
+
+
+def inherited_text_color(layout, ink: str, theme) -> str:
+    """Read inherited solid backgrounds without creating a layout override."""
     for owner in (layout, layout.slide_master):
         backgrounds = owner._element.xpath('./p:cSld/p:bg')
         if not backgrounds:
             continue
-        colors = backgrounds[0].xpath('./p:bgPr/a:solidFill/a:srgbClr')
-        # An unresolved layout fill masks the master, including gradients and transforms.
-        if len(colors) == 1 and not len(colors[0]):
-            rgb = colors[0].get('val', '')
-            if re.fullmatch('[0-9A-Fa-f]{6}', rgb):
-                return panel_text_color(rgb, ink)
-        break
+        rgb = background_rgb(backgrounds[0], layout, theme)
+        return panel_text_color(rgb, ink) if rgb else ink
     return ink
 
 
@@ -98,7 +131,7 @@ def compose_presentation(manifest: dict, sources: list[dict], template: bytes | 
             else: ink = value
         fonts = theme.xpath('./a:themeElements/a:fontScheme/a:minorFont/a:latin/@typeface', namespaces=ns)
         if fonts and fonts[0]: font_name = fonts[0]
-        ink = inherited_text_color(layout, ink)
+        ink = inherited_text_color(layout, ink, theme)
 
     title_color = panel_text_color(navy)
     label_color = panel_text_color(teal)
