@@ -1,5 +1,11 @@
 ## Mission reliability and artifact delivery remediation
 
+### Text on dark template backgrounds — 2 January 2027
+
+- For #8, a slide passed text extraction while its body and footer were almost invisible. The compositor now checks explicit solid sRGB backgrounds on the selected layout, falling back to the master only when the layout inherits its background. It preserves the preferred text color at 4.5:1 contrast or higher.
+- Two cases failed before the fix. Isolated app runs with simulated responses produced hash-verified slides with readable text on both dark master and dark layout backgrounds. At the same scale, the body and footer regions went from zero light pixels to 1,192 and 296 respectively. Tests verified unchanged master and layout XML.
+- All 1,123 tests, three JavaScript checks and the 80-file preflight passed. Theme references, gradients, images and transformed background colors still require visual inspection. User acceptance remains unassessed.
+
 ### Flow findings after invalid reviews — 2 January 2027
 
 - For #4, the app now records every requested forbidden flow label check before processing reviewer output. Three regression cases reproduced missing findings after malformed JSON, a stale draft hash or an early false pass.

@@ -2487,3 +2487,46 @@ def test_render_cross_check_recovers_only_one_missing_copy() -> None:
 
     assert compare_missing(["Consent", "Consent"], ["Consent"]) == {
         "primary_missing_found_by_secondary": ["Consent"], "missing_in_both": ["Consent"]}
+
+
+def test_panel_ink_keeps_legible_brand_color() -> None:
+    """Preserve dark blue on white but replace it against a similarly dark fill."""
+    from src.presentation_builder import panel_text_color
+
+    assert panel_text_color("FFFFFF", "203647") == "203647"
+    assert panel_text_color("101820", "203647") == "FFFFFF"
+    assert panel_text_color("FFFFFF", "FFFFAA") == "000000"
+
+
+@pytest.mark.parametrize("master,layout,expected", [
+    ("101820", None, "FFFFFF"),
+    ("FFFFFF", "101820", "FFFFFF"),
+    ("101820", "FFFFFF", "000000"),
+])
+def test_composed_text_contrasts_with_inherited_solid_background(master, layout, expected) -> None:
+    """Generated text follows the selected layout before the master without changing either."""
+    from pptx.dml.color import RGBColor
+    from src.presentation_builder import compose_presentation
+
+    template = Presentation(io.BytesIO(office("pptx", "Sample")))
+    blank = min(template.slide_layouts, key=lambda candidate: len(candidate.placeholders))
+    for owner, color in ((template.slide_master, master), (blank, layout)):
+        if color:
+            fill = owner.background.fill
+            fill.solid()
+            fill.fore_color.rgb = RGBColor.from_string(color)
+    source = io.BytesIO()
+    template.save(source)
+    slide = dict(title="Schedule", body="Demo body", speaker_notes="Demo notes",
+                 duration_seconds=60, claims=[{"evidence": [{"source_id": "s1", "quote": "Demo"}]}])
+    data = compose_presentation({"slides": [slide], "discussion_seconds": 0},
+                                [{"source_id": "s1", "title": "Guide"}], source.getvalue())
+    deck = Presentation(io.BytesIO(data))
+    texts = [shape for shape in deck.slides[0].shapes if shape.has_text_frame
+             and (shape.text in ("Demo body", "S1: Guide") or "validation pending" in shape.text)]
+    assert len(texts) == 3
+    assert all(str(shape.text_frame.paragraphs[0].font.color.rgb) == expected for shape in texts)
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(io.BytesIO(data)) as output:
+        for part in (template.slide_master.part, blank.part):
+            name = str(part.partname).lstrip("/")
+            assert output.read(name) == original.read(name)

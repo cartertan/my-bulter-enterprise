@@ -29,15 +29,39 @@ PANEL_BODY_LIMIT = 420
 FLOW_LABEL_LIMIT = 50
 
 
-def panel_text_color(fill: str) -> str:
-    """Keep white type on solid sRGB fills when contrast reaches 4.5:1."""
+def relative_luminance(rgb: str) -> float:
+    """Measure a solid sRGB color in linear light."""
     def linear(channel: int) -> float:
         value = channel / 255
         return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
 
-    red, green, blue = map(linear, bytes.fromhex(fill))
-    luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-    return 'FFFFFF' if 1.05 / (luminance + 0.05) >= 4.5 else '000000'
+    red, green, blue = map(linear, bytes.fromhex(rgb))
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def panel_text_color(fill: str, preferred: str = 'FFFFFF') -> str:
+    """Preserve the preferred ink whenever it reaches 4.5:1 contrast."""
+    background = relative_luminance(fill)
+    dark, light = sorted((background, relative_luminance(preferred)))
+    if (light + 0.05) / (dark + 0.05) >= 4.5:
+        return preferred
+    return 'FFFFFF' if 1.05 / (background + 0.05) >= 4.5 else '000000'
+
+
+def inherited_text_color(layout, ink: str) -> str:
+    """Read explicit solid backgrounds without creating a layout override."""
+    for owner in (layout, layout.slide_master):
+        backgrounds = owner._element.xpath('./p:cSld/p:bg')
+        if not backgrounds:
+            continue
+        colors = backgrounds[0].xpath('./p:bgPr/a:solidFill/a:srgbClr')
+        # An unresolved layout fill masks the master, including gradients and transforms.
+        if len(colors) == 1 and not len(colors[0]):
+            rgb = colors[0].get('val', '')
+            if re.fullmatch('[0-9A-Fa-f]{6}', rgb):
+                return panel_text_color(rgb, ink)
+        break
+    return ink
 
 
 def compose_presentation(manifest: dict, sources: list[dict], template: bytes | None = None,
@@ -74,6 +98,7 @@ def compose_presentation(manifest: dict, sources: list[dict], template: bytes | 
             else: ink = value
         fonts = theme.xpath('./a:themeElements/a:fontScheme/a:minorFont/a:latin/@typeface', namespaces=ns)
         if fonts and fonts[0]: font_name = fonts[0]
+        ink = inherited_text_color(layout, ink)
 
     title_color = panel_text_color(navy)
     label_color = panel_text_color(teal)
