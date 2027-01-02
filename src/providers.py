@@ -25,6 +25,15 @@ class ProviderError(Exception):
     """Safe-to-display provider failure, without remote payloads or credentials."""
 
 
+class OutputLimitError(ProviderError):
+    """Explicit length exhaustion; eligible for an opted-in partial handoff."""
+
+    def __init__(self, message: str, *, final_text: str = "") -> None:
+        # Only the safe diagnostic belongs in exception messages.
+        super().__init__(message)
+        self.final_text = final_text if isinstance(final_text, str) else ""
+
+
 def is_cloud(provider: str) -> bool:
     """Return whether a provider sends data outside this Mac."""
     return bool(PROVIDERS[provider]["key"])
@@ -82,12 +91,12 @@ def request_spec(provider: str, model: str, system: str, messages: list[dict], o
     if provider == "anthropic":
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
         path = "/v1/messages"
-        body = {"model": model, "system": system, "messages": messages, "max_tokens": 2048, "stream": True}
+        body = {"model": model, "system": system, "messages": messages, "max_tokens": options.get("output_tokens", 2048), "stream": True}
     elif provider == "openai":
         headers["Authorization"] = f"Bearer {key}"
         path = "/v1/responses"
         body = {"model": model, "instructions": system, "input": messages,
-                "max_output_tokens": 2048, "store": False, "stream": True}
+                "max_output_tokens": options.get("output_tokens", 2048), "store": False, "stream": True}
     elif provider == "ollama":
         path = "/api/chat"
         body = {"model": model, "messages": [{"role": "system", "content": system}] + messages,
@@ -97,7 +106,13 @@ def request_spec(provider: str, model: str, system: str, messages: list[dict], o
         if key:
             headers["Authorization"] = f"Bearer {key}"
         body = {"model": model, "messages": [{"role": "system", "content": system}] + messages,
-                "max_tokens": 2048, "stream": True}
+                "max_tokens": options.get("output_tokens", 2048), "stream": True}
+    if provider == "ollama" and options.get("response_schema") is not None:
+        if not isinstance(options["response_schema"], dict):
+            raise ProviderError("Structured local output requires a JSON schema object.")
+        # Ollama's documented format parameter constrains generation; validation still follows.
+        body["format"] = options["response_schema"]
+        body["options"]["temperature"] = 0
     if provider == "ollama" and options.get("thinking", "auto") != "auto":
         body["think"] = options["thinking"] == "on"
     return spec["base"] + path, headers, body
@@ -109,22 +124,28 @@ def parse_event(provider: str, event: dict) -> tuple[str, bool]:
         raise ProviderError("The provider rejected or interrupted this request. Check the model and account.")
     if provider == "ollama":
         if event.get("done") and event.get("done_reason") == "length":
-            raise ProviderError("The output limit was reached; partial output has been kept.")
+            raise OutputLimitError("The output limit was reached; partial output has been kept.",
+                                   final_text=(event.get("message") or {}).get("content", ""))
         return event.get("message", {}).get("content", ""), bool(event.get("done"))
     if provider == "openai":
         if event.get("type") == "response.incomplete":
+            if event.get("response", {}).get("incomplete_details", {}).get("reason") == "max_output_tokens":
+                raise OutputLimitError("The output limit was reached; partial output has been kept.")
             raise ProviderError("The response reached a provider limit; partial output has been kept.")
         return (event.get("delta", "") if event.get("type") == "response.output_text.delta" else "",
                 event.get("type") == "response.completed")
     if provider == "anthropic":
         delta = event.get("delta", {})
+        if delta.get("stop_reason") == "max_tokens":
+            raise OutputLimitError("The output limit was reached; partial output has been kept.")
         return (delta.get("text", "") if delta.get("type") == "text_delta" else "",
                 event.get("type") == "message_stop")
     choices = event.get("choices", [])
     if not choices:
         return "", False
     if choices[0].get("finish_reason") == "length":
-        raise ProviderError("The output limit was reached; partial output has been kept.")
+        raise OutputLimitError("The output limit was reached; partial output has been kept.",
+                               final_text=(choices[0].get("delta") or {}).get("content", ""))
     return choices[0].get("delta", {}).get("content") or "", choices[0].get("finish_reason") == "stop"
 
 
@@ -147,7 +168,13 @@ async def generate(provider: str, model: str, system: str, messages: list[dict],
                     if line == "[DONE]":
                         break
                     event = json.loads(line)
-                    chunk, done = parse_event(provider, event)
+                    try:
+                        chunk, done = parse_event(provider, event)
+                    except OutputLimitError as exc:
+                        # Pass the last visible delta through normal mission limits before signalling exhaustion.
+                        if exc.final_text:
+                            yield exc.final_text
+                        raise
                     completed = completed or done
                     if chunk:
                         yield chunk
